@@ -107,3 +107,12 @@ export function custoValeNoMes(c: { recorrencia: "mensal" | "unico"; inicio: Dat
   if (c.recorrencia === "unico") return m === mes;
   return m <= mes && (!c.fim || mesDe(c.fim) >= mes);
 }
+
+export const NOME_CATEGORIA_CUSTO: Record<"ferramenta" | "freelancer" | "imposto" | "marketing" | "estrutura" | "outro", string> = {
+  ferramenta: "Ferramentas",
+  freelancer: "Freelancers",
+  imposto: "Impostos",
+  marketing: "Marketing",
+  estrutura: "Estrutura",
+  outro: "Outros",
+};
