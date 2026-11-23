@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { dataValida } from "@/lib/datas";
 import { lerPercentual, lerReais } from "@/lib/dinheiro";
+import { ehDemo } from "@/lib/contas-demo";
 
 export const UFS = [
   "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
@@ -230,7 +231,7 @@ export const esquemaFonte = z.object({
 
 export const esquemaCadastro = z.object({
   nome: texto(80).min(2, "Informe seu nome"),
-  email: z.string().trim().toLowerCase().email("E-mail inválido"),
+  email: z.string().trim().toLowerCase().email("E-mail inválido").refine((e) => !ehDemo(e), "E-mail inválido"),
   senha: z.string().min(8, "A senha precisa ter pelo menos 8 caracteres").max(200),
 });
 
