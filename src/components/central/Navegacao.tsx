@@ -12,6 +12,7 @@ const LINKS: { href: string; rotulo: string; exato?: boolean; tambem?: string[];
   { href: "/admin/assistente", rotulo: "Assistente" },
   { href: "/admin/receita", rotulo: "Receita", soSocio: true },
   { href: "/admin/ganhos", rotulo: "Meus ganhos" },
+  { href: "/admin/erros", rotulo: "Erros" },
 ];
 
 /** A tela aberta só muda de cinza para claro: nada de pílula colorida. */

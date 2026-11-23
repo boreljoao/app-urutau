@@ -16,6 +16,7 @@ import {
   regrasComissao,
   usuarios,
 } from "@/db/schema";
+import { recorrenciaDoMes } from "@/lib/agencia";
 import { type Data, type Mes, hoje, intervaloDoMes, mesDe, somarMeses } from "@/lib/datas";
 import { type ContratoParaCalculo, type ItemParaCalculo, dividirEntreSocios, linhasDaCobranca, mensalidadeNoMes, mesesACobrar, repartirPagamento, ultimoMesDoContrato } from "@/lib/receita";
 
@@ -239,29 +240,14 @@ export async function numerosDoMes(db: BancoDeDados, mes: Mes, p: Parametros) {
 
 export type NumerosDoMes = Awaited<ReturnType<typeof numerosDoMes>>;
 
-/** Receita recorrente, clientes ativos, cancelamentos do mês e contratos acabando. */
+/** Receita recorrente, clientes ativos, cancelamentos do mês e contratos acabando (regra em src/lib/agencia.ts). */
 export async function recorrencia(db: BancoDeDados, mes: Mes) {
   const [lista, itens] = await Promise.all([db.select().from(contratos), db.select().from(contratoItens)]);
-  const ativosNoMes = lista.filter((c) => c.status === "ativo" || (c.encerradoEm && mesDe(c.encerradoEm) >= mes));
-  const mrr = ativosNoMes.reduce((s, c) => s + mensalidadeNoMes(paraCalculo(c), itens.filter((i) => i.contratoId === c.id), mes), 0);
-  const mrrAnterior = lista.reduce((s, c) => s + mensalidadeNoMes(paraCalculo(c), itens.filter((i) => i.contratoId === c.id), somarMeses(mes, -1)), 0);
-  const clientesAtivos = new Set(lista.filter((c) => c.status === "ativo").map((c) => c.clienteId)).size;
-  const clientesInicioMes = new Set(lista.filter((c) => c.inicio < `${mes}-01` && (!c.encerradoEm || mesDe(c.encerradoEm) >= somarMeses(mes, -1))).map((c) => c.clienteId)).size;
-  const saidas = lista.filter((c) => c.status !== "ativo" && c.encerradoEm && mesDe(c.encerradoEm) === mes).length;
-  const vencendo = lista
-    .filter((c) => c.status === "ativo")
-    .map((c) => ({ c, fim: ultimoMesDoContrato(paraCalculo(c)) }))
-    .filter((x) => x.fim && x.fim >= mes && x.fim <= somarMeses(mes, 3))
-    .map((x) => ({ contratoId: x.c.id, clienteId: x.c.clienteId, fim: x.fim! }));
-  return {
-    mrr,
-    mrrAnterior,
-    clientesAtivos,
-    ticketMedio: clientesAtivos ? Math.round(mrr / clientesAtivos) : 0,
-    cancelamentos: saidas,
-    churnPcm: clientesInicioMes ? Math.round((saidas / clientesInicioMes) * 100_000) : null,
-    vencendo,
-  };
+  return recorrenciaDoMes(
+    lista.map((c) => ({ ...paraCalculo(c), id: c.id, clienteId: c.clienteId, status: c.status })),
+    itens,
+    mes,
+  );
 }
 
 /** Receita do mês (pela competência) por tipo de serviço, com custo direto e comissões. */

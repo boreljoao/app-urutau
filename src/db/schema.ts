@@ -88,6 +88,7 @@ export const perfilEnum = pgEnum("perfil_empresa", [
   "alimentacao",
   "contabilidade",
   "imobiliaria",
+  "agencia",
 ]);
 export const moduloEnum = pgEnum("modulo", ["financas", "agenda", "estoque", "whatsapp"]);
 /** Por onde a venda entrou. Só "manual" já nasce conferida; as automáticas esperam o check do dono. */
@@ -803,6 +804,33 @@ export const limitesUso = pgTable("limites_uso", {
   inicio: timestamp("inicio", { withTimezone: true }).notNull().defaultNow(),
   contagem: integer("contagem").notNull().default(0),
 });
+
+/**
+ * Erros do servidor (app e painel), agrupados: o mesmo erro na mesma tela vira uma linha com contagem.
+ * Guarda só o padrão da rota (ex.: /[empresaId]/vendas), nunca o endereço com valores (tokens, ids)
+ * nem dados do pedido. A rotina diária apaga os resolvidos e os parados há mais de 30 dias.
+ */
+export const errosApp = pgTable(
+  "erros_app",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** "app", "painel" ou "painel-demo". */
+    app: text("app").notNull(),
+    assinatura: text("assinatura").notNull(),
+    mensagem: text("mensagem").notNull(),
+    digest: text("digest"),
+    rota: text("rota"),
+    metodo: text("metodo"),
+    /** render, route, action ou proxy. */
+    tipo: text("tipo"),
+    pilha: text("pilha"),
+    ocorrencias: integer("ocorrencias").notNull().default(1),
+    primeiraEm: timestamp("primeira_em", { withTimezone: true }).notNull().defaultNow(),
+    ultimaEm: timestamp("ultima_em", { withTimezone: true }).notNull().defaultNow(),
+    resolvidoEm: timestamp("resolvido_em", { withTimezone: true }),
+  },
+  (t) => [unique("erros_app_assinatura").on(t.assinatura), index("erros_app_ultima_idx").on(t.ultimaEm)],
+);
 
 export const auditoria = pgTable(
   "auditoria",
