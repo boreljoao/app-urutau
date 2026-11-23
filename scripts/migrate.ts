@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { criarConexao, descreverBanco, urlDoBanco } from "../src/db";
+import { criarConexao, descreverBanco, normalizarUrl, urlDoBanco } from "../src/db";
 
 // --demo: o banco da demonstração do painel (DEMO_DATABASE_URL). Sem a variável, pula sem falhar.
 const demo = process.argv.includes("--demo");
@@ -10,8 +10,27 @@ if (demo && !process.env.DEMO_DATABASE_URL) {
   process.exit(0);
 }
 const url = demo ? process.env.DEMO_DATABASE_URL : (argumento ?? urlDoBanco());
-if (demo && url && url === urlDoBanco()) {
-  console.error("\n✗ DEMO_DATABASE_URL é igual ao banco de produção. A demonstração precisa de um banco próprio.");
+const nomeVar = demo ? "DEMO_DATABASE_URL" : "DATABASE_URL";
+
+/** Servidor (sem o "-pooler" da Neon) e banco: o mesmo banco tem endereço com e sem pooler. */
+function banco(u: string): string | null {
+  try {
+    const x = new URL(normalizarUrl(u));
+    if (!/^postgres(ql)?:$/.test(x.protocol) || !x.hostname) return null;
+    return `${x.hostname.replace("-pooler.", ".")}${x.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+// Nunca imprimir o valor: uma connection string tem senha.
+if (url && !banco(url)) {
+  console.error(`\n✗ ${nomeVar} não é uma connection string. Ela começa com postgresql:// (copie em Neon → Connect, com o usuário e a senha).`);
+  process.exit(1);
+}
+const producao = urlDoBanco();
+if (demo && url && producao && banco(url) === banco(producao)) {
+  console.error("\n✗ DEMO_DATABASE_URL é o banco de produção. A demonstração precisa de um banco próprio.");
   process.exit(1);
 }
 if (!url) {
