@@ -8,7 +8,7 @@ import { registrarAuditoria } from "./auditoria";
 import { decifrar } from "./segredos";
 
 /**
- * Lembretes da agenda pelo WhatsApp oficial (Cloud API), rodando na fila a cada 5 minutos.
+ * Lembretes da agenda pelo WhatsApp oficial (Cloud API), rodando na fila a cada 15 minutos, das 6h às 21h45.
  *
  * Fora da janela de 24h a Meta só aceita modelos aprovados, então cada lembrete é um modelo com um
  * botão de link para a página do paciente (painel-urutau/confirmar/<código>), onde ele confirma,

@@ -4,6 +4,6 @@
   "regions": ["gru1"],
   "crons": [
     { "path": "/api/cron", "schedule": "0 9 * * *" },
-    { "path": "/api/cron/fila", "schedule": "*/5 * * * *" }
+    { "path": "/api/cron/fila", "schedule": "*/15 9-23,0 * * *" }
   ]
 }
