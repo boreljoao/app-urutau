@@ -27,6 +27,13 @@ describe("limites", () => {
     expect(await consumirLimite(db, "teste:ip:2", 5, 600)).toBe(true);
   });
 
+  it("tentativa recusada não soma: subir o limite libera na hora", async () => {
+    for (let i = 0; i < 12; i++) await consumirLimite(db, "teste:insiste", 3, 600);
+    const [l] = await db.select().from(limitesUso).where(eq(limitesUso.chave, "teste:insiste"));
+    expect(l.contagem).toBe(4);
+    expect(await consumirLimite(db, "teste:insiste", 10, 600)).toBe(true);
+  });
+
   it("janela vencida recomeça a contagem", async () => {
     for (let i = 0; i < 3; i++) await consumirLimite(db, "teste:janela", 2, 600);
     expect(await consumirLimite(db, "teste:janela", 2, 600)).toBe(false);
