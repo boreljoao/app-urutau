@@ -225,6 +225,13 @@
       "when": 1795473843214,
       "tag": "0031_erros_app",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795486813252,
+      "tag": "0032_solicitacoes",
+      "breakpoints": true
     }
   ]
 }

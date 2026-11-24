@@ -1914,3 +1914,95 @@ export const vendaItens = pgTable(
 export type Unidade = (typeof unidadeProdutoEnum.enumValues)[number];
 export type TipoMovimento = (typeof tipoMovimentoEnum.enumValues)[number];
 export type Produto = typeof produtos.$inferSelect;
+
+// ─── Solicitações, ajuda e suporte (o cliente pede; a equipe Urutau avalia e executa) ───────
+
+/** aba/funcionalidade/melhoria são pedidos para avaliar: nunca mudam o sistema do cliente sozinhos. */
+export const tipoSolicitacaoEnum = pgEnum("tipo_solicitacao", ["aba", "funcionalidade", "melhoria", "servico", "atendimento", "problema"]);
+export const statusSolicitacaoEnum = pgEnum("status_solicitacao", ["nova", "em_analise", "aguardando_cliente", "planejada", "em_andamento", "concluida", "recusada"]);
+export const prioridadeSolicitacaoEnum = pgEnum("prioridade_solicitacao", ["baixa", "normal", "alta"]);
+export const autorSolicitacaoEnum = pgEnum("autor_solicitacao", ["cliente", "equipe", "sistema"]);
+
+export const solicitacoes = pgTable(
+  "solicitacoes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Número curto para falar do pedido ("#42"). */
+    numero: integer("numero").generatedAlwaysAsIdentity().notNull(),
+    empresaId: uuid("empresa_id")
+      .notNull()
+      .references(() => empresas.id, { onDelete: "cascade" }),
+    tipo: tipoSolicitacaoEnum("tipo").notNull(),
+    titulo: text("titulo").notNull(),
+    descricao: text("descricao").notNull(),
+    status: statusSolicitacaoEnum("status").notNull().default("nova"),
+    prioridade: prioridadeSolicitacaoEnum("prioridade").notNull().default("normal"),
+    /** Quem da equipe Urutau cuida do pedido. */
+    responsavelId: uuid("responsavel_id").references(() => usuarios.id, { onDelete: "set null" }),
+    criadoPor: uuid("criado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    /** Última mensagem ou mudança (ordena as listas). */
+    ultimaAtividadeEm: timestamp("ultima_atividade_em", { withTimezone: true }).notNull().defaultNow(),
+    /** Até quando cada lado já leu: o que vier depois conta como novidade. */
+    vistaPeloClienteEm: timestamp("vista_pelo_cliente_em", { withTimezone: true }).notNull().defaultNow(),
+    vistaPelaEquipeEm: timestamp("vista_pela_equipe_em", { withTimezone: true }),
+    concluidaEm: timestamp("concluida_em", { withTimezone: true }),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    unique("solicitacoes_numero_uq").on(t.numero),
+    unique("solicitacoes_empresa_id_uq").on(t.empresaId, t.id),
+    index("solicitacoes_empresa_idx").on(t.empresaId, t.ultimaAtividadeEm),
+    index("solicitacoes_status_idx").on(t.status, t.ultimaAtividadeEm),
+  ],
+);
+
+/** A conversa do pedido. `interna` = nota da equipe, nunca aparece para o cliente. Mudanças de status entram como "sistema". */
+export const mensagensSolicitacao = pgTable(
+  "mensagens_solicitacao",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull(),
+    solicitacaoId: uuid("solicitacao_id").notNull(),
+    autor: autorSolicitacaoEnum("autor").notNull(),
+    autorId: uuid("autor_id").references(() => usuarios.id, { onDelete: "set null" }),
+    texto: text("texto").notNull(),
+    interna: boolean("interna").notNull().default(false),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    foreignKey({ name: "msg_solicitacao_fk", columns: [t.empresaId, t.solicitacaoId], foreignColumns: [solicitacoes.empresaId, solicitacoes.id] }).onDelete("cascade"),
+    unique("msg_solicitacao_empresa_id_uq").on(t.empresaId, t.id),
+    index("msg_solicitacao_idx").on(t.solicitacaoId, t.criadoEm),
+    check("msg_solicitacao_interna", sql`not ${t.interna} or ${t.autor} <> 'cliente'`),
+  ],
+);
+
+/** Arquivos do pedido (no Vercel Blob, caminho aleatório). O endereço só é lido no servidor, depois de conferir o acesso. */
+export const anexosSolicitacao = pgTable(
+  "anexos_solicitacao",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull(),
+    solicitacaoId: uuid("solicitacao_id").notNull(),
+    /** null = veio junto com o pedido. */
+    mensagemId: uuid("mensagem_id"),
+    nome: text("nome").notNull(),
+    tipo: text("tipo").notNull(),
+    tamanho: integer("tamanho").notNull(),
+    url: text("url").notNull(),
+    caminho: text("caminho").notNull(),
+    enviadoPor: uuid("enviado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    foreignKey({ name: "anexo_solicitacao_fk", columns: [t.empresaId, t.solicitacaoId], foreignColumns: [solicitacoes.empresaId, solicitacoes.id] }).onDelete("cascade"),
+    foreignKey({ name: "anexo_mensagem_fk", columns: [t.empresaId, t.mensagemId], foreignColumns: [mensagensSolicitacao.empresaId, mensagensSolicitacao.id] }).onDelete("cascade"),
+    index("anexos_solicitacao_idx").on(t.solicitacaoId),
+    check("anexos_solicitacao_tamanho", sql`${t.tamanho} > 0`),
+  ],
+);
+
+export type TipoSolicitacao = (typeof tipoSolicitacaoEnum.enumValues)[number];
+export type StatusSolicitacao = (typeof statusSolicitacaoEnum.enumValues)[number];
+export type PrioridadeSolicitacao = (typeof prioridadeSolicitacaoEnum.enumValues)[number];
+export type Solicitacao = typeof solicitacoes.$inferSelect;
