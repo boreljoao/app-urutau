@@ -51,9 +51,22 @@ export interface LinhaServico {
   executorId: string;
   abriuMao: boolean;
   inicio: string;
+  /** mensalidade, manutencao, contratacao (luva) ou projeto; manda na recorrência. */
+  tipo?: string;
+  /** Preço de promoção (R$) e por quantos meses vale; só nos mensais. */
+  promocao?: string;
+  mesesPromocao?: string;
 }
 
-const linhaVazia = (servico = "trafego"): LinhaServico => ({ servico, descricao: "", recorrencia: "mensal", valor: "", custo: "", executorId: "", abriuMao: false, inicio: "" });
+const TIPOS_ITEM = [
+  { id: "mensalidade", nome: "Mensalidade (por mês)", recorrencia: "mensal" },
+  { id: "manutencao", nome: "Manutenção (por mês)", recorrencia: "mensal" },
+  { id: "contratacao", nome: "Contratação / luva (uma vez)", recorrencia: "unico" },
+  { id: "projeto", nome: "Projeto avulso (uma vez)", recorrencia: "unico" },
+] as const;
+const tipoDaLinha = (l: LinhaServico) => l.tipo ?? (l.recorrencia === "mensal" ? "mensalidade" : "projeto");
+
+const linhaVazia = (servico = "trafego"): LinhaServico => ({ servico, descricao: "", recorrencia: "mensal", valor: "", custo: "", executorId: "", abriuMao: false, inicio: "", tipo: "mensalidade", promocao: "", mesesPromocao: "" });
 
 /**
  * As linhas de serviço do contrato. Mostra na hora o total por mês, o valor por dia (âncora)
@@ -98,9 +111,18 @@ export function LinhasDeServico({
                   <option key={s.id} value={s.id}>{s.nome}</option>
                 ))}
               </select>
-              <select aria-label="Cobrança" value={l.recorrencia} onChange={(e) => mudar(i, { recorrencia: e.target.value as "mensal" | "unico" })} className="campo">
-                <option value="mensal">Por mês</option>
-                <option value="unico">Projeto único</option>
+              <select
+                aria-label="Tipo"
+                value={tipoDaLinha(l)}
+                onChange={(e) => {
+                  const t = TIPOS_ITEM.find((x) => x.id === e.target.value)!;
+                  mudar(i, { tipo: t.id, recorrencia: t.recorrencia, ...(t.recorrencia === "unico" ? { promocao: "", mesesPromocao: "" } : {}) });
+                }}
+                className="campo"
+              >
+                {TIPOS_ITEM.map((t) => (
+                  <option key={t.id} value={t.id}>{t.nome}</option>
+                ))}
               </select>
               <input aria-label="Valor" inputMode="decimal" placeholder="Valor R$" value={l.valor} onChange={(e) => mudar(i, { valor: e.target.value })} className="campo numero" />
               <input aria-label="Custo para a Urutau" inputMode="decimal" placeholder="Nosso custo R$" value={l.custo} onChange={(e) => mudar(i, { custo: e.target.value })} className="campo numero" />
@@ -119,6 +141,15 @@ export function LinhasDeServico({
                 <span />
               )}
             </div>
+            {l.recorrencia === "mensal" && (
+              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_2fr]">
+                <input aria-label="Valor promocional" inputMode="decimal" placeholder="Promoção R$ (opcional)" value={l.promocao ?? ""} onChange={(e) => mudar(i, { promocao: e.target.value })} className="campo numero" />
+                <input aria-label="Meses de promoção" inputMode="numeric" placeholder="por quantos meses" value={l.mesesPromocao ?? ""} onChange={(e) => mudar(i, { mesesPromocao: e.target.value })} className="campo numero" disabled={!l.promocao} />
+                <span className="self-center text-[12px] text-meta">
+                  {l.promocao && reais(l.promocao) >= 0 && l.mesesPromocao ? `${brl.format(reais(l.promocao))}/mês nos primeiros ${l.mesesPromocao} meses, depois ${brl.format(reais(l.valor))}/mês` : "Promoção: preço menor nos primeiros meses"}
+                </span>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-meta">
               {l.executorId ? (
                 <span>
@@ -152,7 +183,7 @@ export function LinhasDeServico({
               <span className="text-texto">{brl.format(mensal)}/mês</span> · {brl.format(mensal / 30)}/dia
             </>
           )}
-          {unico > 0 && <> {mensal > 0 ? "+" : ""} {brl.format(unico)} de projeto</>}
+          {unico > 0 && <> {mensal > 0 ? "+" : ""} {brl.format(unico)} uma vez (contratação e projetos)</>}
           {custo > 0 && <span className="text-meta"> · custo {brl.format(custo)}</span>}
         </p>
       </div>

@@ -45,7 +45,7 @@ beforeAll(async () => {
     .returning({ id: contratos.id });
   await db.insert(contratoItens).values([
     { contratoId: kp.id, servico: "reels", recorrencia: "mensal", valorCentavos: 150_000, custoCentavos: 20_000, executorId: ana.id, executorPcm: 35_000 },
-    { contratoId: kp.id, servico: "site", recorrencia: "unico", valorCentavos: 300_000 },
+    { contratoId: kp.id, servico: "site", tipo: "projeto", recorrencia: "unico", valorCentavos: 300_000 },
     { contratoId: ko.id, servico: "trafego", recorrencia: "mensal", valorCentavos: 200_000 },
   ]);
   await db.insert(custosUrutau).values([
@@ -136,6 +136,10 @@ describe("listas", () => {
     expect(ks).toHaveLength(2);
     expect(ks.find((k) => k.cliente === "Padaria Sol")!.itens.map((i) => i.servico).sort()).toEqual(["Reels", "Site"]);
     expect(JSON.stringify(ks)).not.toContain("executor");
+    expect(JSON.stringify(ks)).not.toMatch(/Pcm"?:\s*[1-9]|trouxePcm|ganho/);
+    const padaria = ks.find((k) => k.cliente === "Padaria Sol")!;
+    expect(padaria.itens.map((i) => [i.servico, i.tipo]).sort()).toEqual([["Reels", "mensalidade"], ["Site", "projeto"]]);
+    expect(padaria.restante).toBeNull(); // sem prazo: não há "quanto falta"
     const cs = await custosAgencia(db, MES);
     expect(cs.lista.map((c) => c.descricao).sort()).toEqual(["Edição de vídeo", "Ferramentas"]);
     expect(cs.lista.find((c) => c.descricao === "Edição de vídeo")!.cliente).toBe("Padaria Sol");
@@ -154,5 +158,24 @@ describe("impostoAgencia", () => {
     expect(imposto.simples.rbt12.valor).toBe(800_000);
     expect(imposto.simples.parcelas[0]).toMatchObject({ natureza: "servico", anexo: "III", receita: 350_000 });
     expect(imposto.total).toBe(21_000);
+  });
+});
+
+describe("promoção e contratação na cobrança gerada", () => {
+  it("cobra a luva uma vez, a promoção nos primeiros meses e depois o valor cheio", async () => {
+    const [cli] = await db.insert(clientesUrutau).values({ nome: "Ótica Promo" }).returning({ id: clientesUrutau.id });
+    const [k] = await db.insert(contratos).values({ clienteId: cli.id, inicio: "2026-09-01", meses: 12, diaVencimento: 10, criadoEm: new Date("2026-08-20T12:00:00Z") }).returning({ id: contratos.id });
+    await db.insert(contratoItens).values([
+      { contratoId: k.id, servico: "trafego", tipo: "mensalidade", recorrencia: "mensal", valorCentavos: 200_000, valorPromocionalCentavos: 120_000, mesesPromocao: 2 },
+      { contratoId: k.id, servico: "sistema", tipo: "manutencao", recorrencia: "mensal", valorCentavos: 30_000 },
+      { contratoId: k.id, servico: "site", tipo: "contratacao", recorrencia: "unico", valorCentavos: 100_000 },
+    ]);
+    await gerarCobrancas(db, MES, k.id);
+    const lista = await db.select().from(cobrancas).where(eq(cobrancas.contratoId, k.id));
+    const porMes = Object.fromEntries(lista.map((c) => [c.competencia, c.valorCentavos]));
+    expect(porMes).toEqual({ "2026-09-01": 120_000 + 30_000 + 100_000, "2026-10-01": 120_000 + 30_000, "2026-11-01": 200_000 + 30_000 });
+    // O banco não aceita promoção em valor único nem tipo que não combina com a recorrência.
+    await expect(db.insert(contratoItens).values({ contratoId: k.id, servico: "site", tipo: "projeto", recorrencia: "unico", valorCentavos: 1, valorPromocionalCentavos: 1, mesesPromocao: 1 })).rejects.toThrow();
+    await expect(db.insert(contratoItens).values({ contratoId: k.id, servico: "site", tipo: "manutencao", recorrencia: "unico", valorCentavos: 1 })).rejects.toThrow();
   });
 });

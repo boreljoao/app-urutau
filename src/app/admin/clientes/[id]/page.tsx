@@ -9,6 +9,7 @@ import { obterDb } from "@/db";
 import { vendas } from "@/db/schema";
 import { formatarData, hoje, intervaloDoMes, mesAtual, mesDe, nomeDoMes, somarMeses } from "@/lib/datas";
 import { centavosParaInput, formatarPcm, formatarReais, razaoPcm } from "@/lib/dinheiro";
+import { NOME_TIPO_ITEM } from "@/lib/contratos-urutau";
 import { NOME_SERVICO_URUTAU, linhasDaCobranca, mensalidadeNoMes, mesesEntre, multaDeRescisao, ultimoMesDoContrato, valorPorDia } from "@/lib/receita";
 import { formatarTelefone } from "@/lib/validacao";
 import { exigirSuperadmin } from "@/lib/servidor/acesso";
@@ -222,7 +223,13 @@ export default async function ClienteUrutau({ params }: { params: Promise<{ id: 
                       </td>
                       <td className="numero py-2.5 pr-3 text-right">
                         {formatarReais(i.valorCentavos)}
-                        <span className="block text-[12px] text-meta">{i.recorrencia === "mensal" ? `por mês · ${formatarReais(valorPorDia(i.valorCentavos))}/dia` : "projeto único"}</span>
+                        <span className="block text-[12px] text-meta">
+                          {NOME_TIPO_ITEM[i.tipo]}
+                          {i.recorrencia === "mensal" ? ` · ${formatarReais(valorPorDia(i.valorCentavos))}/dia` : " · uma vez"}
+                        </span>
+                        {i.valorPromocionalCentavos != null && i.mesesPromocao ? (
+                          <span className="block text-[12px] text-meta">promoção: {formatarReais(i.valorPromocionalCentavos)} nos primeiros {i.mesesPromocao} meses</span>
+                        ) : null}
                       </td>
                       {eu.socio && <td className="numero py-2.5 pr-3 text-right text-suave">{i.custoCentavos ? formatarReais(i.custoCentavos) : "—"}</td>}
                       <td className="py-2.5 pr-3">

@@ -11,6 +11,7 @@ import {
   custosUrutau,
   ganhos,
   parametrosCentral,
+  usuarios,
 } from "@/db/schema";
 import {
   type ContratoDaAgencia,
@@ -18,7 +19,9 @@ import {
   clientesPorServico,
   custoValeNoMes,
   margem,
+  previsaoDeReceita,
   recorrenciaDoMes,
+  restanteDoContrato,
   situacaoCobranca,
 } from "@/lib/agencia";
 import { calcularImpostoMes, type Series } from "@/lib/calculos/impostos";
@@ -72,11 +75,14 @@ async function carregarContratos(db: BancoDeDados) {
     id: i.id,
     contratoId: i.contratoId,
     servico: i.servico,
+    tipo: i.tipo,
     recorrencia: i.recorrencia,
     valorCentavos: i.valorCentavos,
     custoCentavos: i.custoCentavos,
     inicio: i.inicio,
     ate: i.ate,
+    valorPromocionalCentavos: i.valorPromocionalCentavos,
+    mesesPromocao: i.mesesPromocao,
   }));
   return { lista, contratosCalc, itensCalc };
 }
@@ -259,21 +265,31 @@ export async function clientesAgencia(db: BancoDeDados, mes: Mes, hoje: Data) {
 }
 export type ClienteDaAgencia = Awaited<ReturnType<typeof clientesAgencia>>[number];
 
-/** Contratos com os serviços (sem comissões nem executores). Mais recentes primeiro. */
+/**
+ * Contratos com tudo o que cada um cobra: tipo (mensalidade, manutenção, contratação, projeto),
+ * promoção, quem fechou e quem executa (só os nomes; percentuais e valores de comissão ficam na
+ * Central), observações e quanto falta receber até o fim do prazo. Ativos primeiro.
+ */
 export async function contratosAgencia(db: BancoDeDados, mes: Mes) {
-  const [lista, itens, clientes] = await Promise.all([
+  const [lista, itens, clientes, equipe] = await Promise.all([
     db.select().from(contratos).orderBy(asc(contratos.inicio)),
     db.select().from(contratoItens),
-    db.select({ id: clientesUrutau.id, nome: clientesUrutau.nome }).from(clientesUrutau),
+    db.select({ id: clientesUrutau.id, nome: clientesUrutau.nome, quemTrouxeId: clientesUrutau.quemTrouxeId, observacao: clientesUrutau.observacao }).from(clientesUrutau),
+    db.select({ id: usuarios.id, nome: usuarios.nome }).from(usuarios).where(eq(usuarios.superadmin, true)),
   ]);
-  const nomeDe = new Map(clientes.map((c) => [c.id, c.nome]));
+  const clienteDe = new Map(clientes.map((c) => [c.id, c]));
+  const nomeDe = new Map(equipe.map((p) => [p.id, p.nome]));
   return lista
     .map((c) => {
       const deste = itens.filter((i) => i.contratoId === c.id);
+      const cli = clienteDe.get(c.clienteId);
+      const calc = { ...c, id: c.id, clienteId: c.clienteId, status: c.status };
       return {
         id: c.id,
-        cliente: nomeDe.get(c.clienteId) ?? "",
+        cliente: cli?.nome ?? "",
         clienteId: c.clienteId,
+        observacaoCliente: cli?.observacao ?? null,
+        fechouCom: cli?.quemTrouxeId ? (nomeDe.get(cli.quemTrouxeId) ?? null) : null,
         status: c.status,
         inicio: c.inicio,
         fim: ultimoMesDoContrato(c),
@@ -281,9 +297,23 @@ export async function contratosAgencia(db: BancoDeDados, mes: Mes) {
         diaVencimento: c.diaVencimento,
         descontoPcm: c.descontoPcm,
         descontoMeses: c.descontoMeses,
+        observacao: c.observacao,
         motivoEncerramento: c.motivoEncerramento,
         mensalidade: mensalidadeNoMes(c, deste, mes),
-        itens: deste.map((i) => ({ id: i.id, servico: NOME_SERVICO_URUTAU[i.servico], descricao: i.descricao, recorrencia: i.recorrencia, valor: i.valorCentavos, inicio: i.inicio, ate: i.ate })),
+        restante: c.status === "ativo" ? restanteDoContrato(calc, deste, mes) : null,
+        itens: deste.map((i) => ({
+          id: i.id,
+          servico: NOME_SERVICO_URUTAU[i.servico],
+          tipo: i.tipo,
+          descricao: i.descricao,
+          recorrencia: i.recorrencia,
+          valor: i.valorCentavos,
+          promocao: i.valorPromocionalCentavos,
+          mesesPromocao: i.mesesPromocao,
+          inicio: i.inicio,
+          ate: i.ate,
+          executa: i.executorId ? (nomeDe.get(i.executorId) ?? null) : null,
+        })),
       };
     })
     .sort((a, b) => (a.status === "ativo" ? 0 : 1) - (b.status === "ativo" ? 0 : 1) || b.inicio.localeCompare(a.inicio));
@@ -320,4 +350,29 @@ export async function impostoAgencia(db: BancoDeDados, empresa: Empresa, mes: Me
   const [tabelas, s] = await Promise.all([carregarTabelasFiscais(db, empresa.id), seriesDaCentral(db, de, mes)]);
   const series: Series = new Map(ultimosMeses(mes, 13).map((m) => [m, { comercio: 0, servico: s.faturado.get(m) ?? 0, folha: 0 }]));
   return { imposto: calcularImpostoMes(empresaFiscal(empresa), mes, series, tabelas), faturado: s.faturado.get(mes) ?? 0 };
+}
+
+/**
+ * Receita contratada para os próximos meses (a partir de `de`), separando o garantido por contrato
+ * com prazo do que segue enquanto o cliente ficar; e o que está em aberto hoje (a receber e atrasado).
+ */
+export async function previsaoAgencia(db: BancoDeDados, de: Mes, hoje: Data, meses = 12) {
+  const [{ contratosCalc, itensCalc }, abertas] = await Promise.all([
+    carregarContratos(db),
+    db
+      .select({ valor: cobrancas.valorCentavos, vencimento: cobrancas.vencimento })
+      .from(cobrancas)
+      .where(eq(cobrancas.status, "a_receber")),
+  ]);
+  const porMes = previsaoDeReceita(contratosCalc, itensCalc, de, meses);
+  // O mês de partida já tem cobrança gerada: o que dela já foi pago não é "a receber" de novo.
+  return {
+    porMes,
+    total: porMes.reduce((s, m) => s + m.total, 0),
+    garantido: porMes.reduce((s, m) => s + m.garantido, 0),
+    semPrazo: porMes.reduce((s, m) => s + m.semPrazo, 0),
+    emAberto: abertas.reduce((s, c) => s + c.valor, 0),
+    atrasado: abertas.filter((c) => c.vencimento < hoje).reduce((s, c) => s + c.valor, 0),
+    restantePorContrato: Object.fromEntries(contratosCalc.filter((c) => c.status === "ativo").map((c) => [c.id, restanteDoContrato(c, itensCalc, de)])) as Record<string, number | null>,
+  };
 }

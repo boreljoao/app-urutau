@@ -20,8 +20,11 @@ import {
   recorrenciaEnum,
   regrasComissao,
   servicoUrutauEnum,
+  tipoItemContratoEnum,
+  type TipoItemContrato,
   usuarios,
 } from "@/db/schema";
+import { RECORRENCIA_DO_TIPO } from "@/lib/contratos-urutau";
 import { hoje, mesAtual } from "@/lib/datas";
 import { lerPercentual, lerReais } from "@/lib/dinheiro";
 import type { EstadoForm } from "@/lib/estado-form";
@@ -85,9 +88,24 @@ const esquemaItem = z.object({
   executorId: z.string().optional().default(""),
   abriuMao: z.boolean().optional().default(false),
   inicio: z.string().optional().default(""),
+  tipo: z.enum(tipoItemContratoEnum.enumValues).optional(),
+  promocao: z.string().trim().optional().default(""),
+  mesesPromocao: z.string().trim().optional().default(""),
 });
 
-type ItemLido = { servico: (typeof servicoUrutauEnum.enumValues)[number]; descricao: string; recorrencia: "mensal" | "unico"; valor: number; custo: number; executorId: string | null; abriuMao: boolean; inicio: string | null };
+type ItemLido = {
+  servico: (typeof servicoUrutauEnum.enumValues)[number];
+  tipo: TipoItemContrato;
+  descricao: string;
+  recorrencia: "mensal" | "unico";
+  valor: number;
+  custo: number;
+  executorId: string | null;
+  abriuMao: boolean;
+  inicio: string | null;
+  promocao: number | null;
+  mesesPromocao: number | null;
+};
 
 /** Lê os serviços (JSON do formulário) e valida cada linha. */
 async function lerItens(fd: FormData, minimo: number): Promise<{ itens?: ItemLido[]; erro?: string }> {
@@ -107,7 +125,30 @@ async function lerItens(fd: FormData, minimo: number): Promise<{ itens?: ItemLid
     if (valor == null || valor < 0) return { erro: `Serviço ${n + 1}: valor inválido.` };
     if (custo == null || custo < 0) return { erro: `Serviço ${n + 1}: custo inválido.` };
     if (i.inicio && !/^\d{4}-\d{2}$/.test(i.inicio)) return { erro: `Serviço ${n + 1}: mês de início inválido.` };
-    itens.push({ servico: i.servico, descricao: i.descricao, recorrencia: i.recorrencia, valor, custo, executorId: (await daEquipe(i.executorId || undefined)) ?? null, abriuMao: i.abriuMao, inicio: i.inicio ? `${i.inicio}-01` : null });
+    // O tipo manda na recorrência: mensalidade e manutenção por mês; contratação (luva) e projeto, uma vez.
+    const tipo: TipoItemContrato = i.tipo ?? (i.recorrencia === "mensal" ? "mensalidade" : "projeto");
+    const recorrencia = RECORRENCIA_DO_TIPO[tipo];
+    let promocao: number | null = null;
+    let mesesPromocao: number | null = null;
+    if (recorrencia === "mensal" && i.promocao) {
+      promocao = lerReais(i.promocao);
+      mesesPromocao = Number(i.mesesPromocao);
+      if (promocao == null || promocao < 0) return { erro: `Serviço ${n + 1}: valor promocional inválido.` };
+      if (!Number.isInteger(mesesPromocao) || mesesPromocao < 1 || mesesPromocao > 120) return { erro: `Serviço ${n + 1}: diga por quantos meses vale a promoção (1 a 120).` };
+    }
+    itens.push({
+      servico: i.servico,
+      tipo,
+      descricao: i.descricao,
+      recorrencia,
+      valor,
+      custo,
+      executorId: (await daEquipe(i.executorId || undefined)) ?? null,
+      abriuMao: i.abriuMao,
+      inicio: i.inicio ? `${i.inicio}-01` : null,
+      promocao,
+      mesesPromocao,
+    });
   }
   return { itens };
 }
@@ -121,9 +162,12 @@ async function gravarItens(contratoId: string, itens: ItemLido[]) {
     itens.map((i) => ({
       contratoId,
       servico: i.servico,
+      tipo: i.tipo,
       descricao: i.descricao,
       recorrencia: i.recorrencia,
       valorCentavos: i.valor,
+      valorPromocionalCentavos: i.promocao,
+      mesesPromocao: i.mesesPromocao,
       custoCentavos: i.custo,
       executorId: i.executorId,
       executorPcm: i.executorId ? (regras[i.servico] ?? 0) : 0,

@@ -35,6 +35,7 @@ export async function semearReceita(db: BancoDeDados, equipe: Usuario[], senhaHa
       itens.map((i) => ({
         contratoId: k.id,
         servico: i.servico,
+        tipo: i.recorrencia === "mensal" ? ("mensalidade" as const) : ("projeto" as const),
         descricao: i.descricao ?? "",
         recorrencia: i.recorrencia,
         valorCentavos: i.valor,

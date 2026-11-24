@@ -1,4 +1,4 @@
-import type { Recorrencia, ServicoUrutau } from "@/db/schema";
+import type { Recorrencia, ServicoUrutau, TipoItemContrato } from "@/db/schema";
 import { type Mes, mesDe, somarMeses } from "./datas";
 import { aplicarPcm, type Centavos, PCM_100, type Pcm } from "./dinheiro";
 
@@ -43,10 +43,15 @@ export interface ItemParaCalculo {
   executorPcm: Pcm;
   executorAbriuMao: boolean;
   trouxePcm: Pcm;
+  /** Mensalidade, manutenção, contratação (luva) ou projeto. Só muda como o valor é chamado; a cobrança segue a recorrência. */
+  tipo?: TipoItemContrato;
+  /** Preço de promoção nos primeiros `mesesPromocao` meses do serviço (só mensal). */
+  valorPromocionalCentavos?: Centavos | null;
+  mesesPromocao?: number | null;
 }
 
 /** O que basta de um serviço para saber quanto ele cobra num mês. */
-export type ItemCobravel = Pick<ItemParaCalculo, "recorrencia" | "valorCentavos" | "custoCentavos" | "inicio" | "ate">;
+export type ItemCobravel = Pick<ItemParaCalculo, "recorrencia" | "valorCentavos" | "custoCentavos" | "inicio" | "ate" | "valorPromocionalCentavos" | "mesesPromocao">;
 
 /** Quantos meses entre dois meses ("AAAA-MM"), b − a. */
 export function mesesEntre(a: Mes, b: Mes): number {
@@ -87,10 +92,22 @@ export function itemNoMes(c: ContratoParaCalculo, i: ItemCobravel, mes: Mes): { 
     if (i.ate && mes > mesDe(i.ate)) return null;
   }
   const desconto = descontoNoMes(c, mes);
-  return { valor: aplicarPcm(i.valorCentavos, PCM_100 - desconto), custo: i.custoCentavos };
+  // Promoção: nos primeiros N meses do serviço vale o preço promocional (o desconto do contrato, se houver, vale por cima).
+  const emPromocao = i.recorrencia === "mensal" && i.valorPromocionalCentavos != null && !!i.mesesPromocao && mesesEntre(primeiro, mes) < i.mesesPromocao;
+  const base = emPromocao ? (i.valorPromocionalCentavos as Centavos) : i.valorCentavos;
+  return { valor: aplicarPcm(base, PCM_100 - desconto), custo: i.custoCentavos };
 }
 
 /** Valor mensal recorrente de um contrato num mês (só serviços mensais, com desconto). */
 export function mensalidadeNoMes(c: ContratoParaCalculo, itens: ItemCobravel[], mes: Mes): Centavos {
   return itens.filter((i) => i.recorrencia === "mensal").reduce((s, i) => s + (itemNoMes(c, i, mes)?.valor ?? 0), 0);
 }
+
+export const NOME_TIPO_ITEM: Record<TipoItemContrato, string> = {
+  mensalidade: "Mensalidade",
+  manutencao: "Manutenção",
+  contratacao: "Contratação (luva)",
+  projeto: "Projeto avulso",
+};
+/** Recorrência que cada tipo implica: mensalidade e manutenção por mês; contratação e projeto, uma vez. */
+export const RECORRENCIA_DO_TIPO: Record<TipoItemContrato, Recorrencia> = { mensalidade: "mensal", manutencao: "mensal", contratacao: "unico", projeto: "unico" };

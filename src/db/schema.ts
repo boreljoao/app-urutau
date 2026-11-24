@@ -1101,6 +1101,8 @@ export const statusCobrancaEnum = pgEnum("status_cobranca", ["a_receber", "pago"
 export const tipoGanhoEnum = pgEnum("tipo_ganho", ["trouxe", "execucao"]);
 export const statusGanhoEnum = pgEnum("status_ganho", ["a_pagar", "pago"]);
 export const categoriaCustoEnum = pgEnum("categoria_custo", ["ferramenta", "freelancer", "imposto", "marketing", "estrutura", "outro"]);
+/** O que é cada valor do contrato: mensalidade e manutenção são por mês; contratação (a "luva") e projeto, uma vez. */
+export const tipoItemContratoEnum = pgEnum("tipo_item_contrato", ["mensalidade", "manutencao", "contratacao", "projeto"]);
 
 /**
  * Cliente da Urutau (quem paga a Urutau). Pode usar o sistema ou não: `empresaId` liga à empresa
@@ -1179,9 +1181,13 @@ export const contratoItens = pgTable(
       .notNull()
       .references(() => contratos.id, { onDelete: "cascade" }),
     servico: servicoUrutauEnum("servico").notNull(),
+    tipo: tipoItemContratoEnum("tipo").notNull().default("mensalidade"),
     descricao: text("descricao").notNull().default(""),
     recorrencia: recorrenciaEnum("recorrencia").notNull(),
     valorCentavos: centavos("valor_centavos").notNull(),
+    /** Preço de promoção nos primeiros `mesesPromocao` meses do serviço (só nos mensais); depois, `valorCentavos`. */
+    valorPromocionalCentavos: centavos("valor_promocional_centavos"),
+    mesesPromocao: integer("meses_promocao"),
     /** Custo para a Urutau, na mesma recorrência do serviço. */
     custoCentavos: centavos("custo_centavos").notNull().default(0),
     executorId: uuid("executor_id").references(() => usuarios.id, { onDelete: "set null" }),
@@ -1199,6 +1205,11 @@ export const contratoItens = pgTable(
     index("contrato_itens_contrato_idx").on(t.contratoId),
     check("contrato_itens_valores", sql`${t.valorCentavos} >= 0 and ${t.custoCentavos} >= 0`),
     check("contrato_itens_pcm", sql`${t.executorPcm} between 0 and 100000 and ${t.trouxePcm} between 0 and 100000`),
+    check("contrato_itens_tipo", sql`(${t.tipo} in ('mensalidade', 'manutencao')) = (${t.recorrencia} = 'mensal')`),
+    check(
+      "contrato_itens_promocao",
+      sql`(${t.valorPromocionalCentavos} is null and ${t.mesesPromocao} is null) or (${t.recorrencia} = 'mensal' and ${t.valorPromocionalCentavos} >= 0 and ${t.mesesPromocao} between 1 and 120)`,
+    ),
   ],
 );
 
@@ -1296,6 +1307,7 @@ export const parametrosCentral = pgTable("parametros_central", {
 
 export type ServicoUrutau = (typeof servicoUrutauEnum.enumValues)[number];
 export type Recorrencia = (typeof recorrenciaEnum.enumValues)[number];
+export type TipoItemContrato = (typeof tipoItemContratoEnum.enumValues)[number];
 
 // ─── Atendimento no WhatsApp (agente de IA de cada loja) ─────────────────────
 

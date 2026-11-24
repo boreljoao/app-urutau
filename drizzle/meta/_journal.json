@@ -232,6 +232,13 @@
       "when": 1795486813252,
       "tag": "0032_solicitacoes",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795493938686,
+      "tag": "0033_contratos_completos",
+      "breakpoints": true
     }
   ]
 }

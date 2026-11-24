@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ContratoDaAgencia, type ItemDaAgencia, clientesPorServico, custoValeNoMes, margem, recorrenciaDoMes, situacaoCobranca, textoCobranca } from "@/lib/agencia";
+import { type ContratoDaAgencia, type ItemDaAgencia, clientesPorServico, custoValeNoMes, margem, previsaoDeReceita, restanteDoContrato, recorrenciaDoMes, situacaoCobranca, textoCobranca } from "@/lib/agencia";
 
 const contrato = (x: Partial<ContratoDaAgencia> & Pick<ContratoDaAgencia, "id" | "clienteId">): ContratoDaAgencia => ({
   inicio: "2026-01-01",
@@ -98,5 +98,36 @@ describe("custoValeNoMes", () => {
     expect(custoValeNoMes(mensal, "2026-07")).toBe(false);
     expect(custoValeNoMes({ ...mensal, fim: null }, "2030-01")).toBe(true);
     expect(custoValeNoMes({ recorrencia: "unico", inicio: "2026-03-01", fim: null }, "2026-04")).toBe(false);
+  });
+});
+
+describe("promoção, previsão e restante do contrato", () => {
+  const anual = contrato({ id: "a", clienteId: "padaria", inicio: "2026-11-01", meses: 12 });
+  const livre = contrato({ id: "b", clienteId: "oficina", inicio: "2026-10-01" });
+  const itens: ItemDaAgencia[] = [
+    item({ id: "1", contratoId: "a", servico: "trafego", valorCentavos: 200_000, valorPromocionalCentavos: 100_000, mesesPromocao: 3, tipo: "mensalidade" }),
+    item({ id: "2", contratoId: "a", servico: "site", recorrencia: "unico", valorCentavos: 150_000, inicio: "2026-11-01", tipo: "contratacao" }),
+    item({ id: "3", contratoId: "b", servico: "sistema", valorCentavos: 50_000, tipo: "manutencao" }),
+  ];
+
+  it("cobra o preço promocional só nos primeiros meses do serviço", () => {
+    const prev = previsaoDeReceita([anual, livre], itens, "2026-11", 14);
+    expect(prev.map((m) => m.total).slice(0, 5)).toEqual([100_000 + 150_000 + 50_000, 150_000, 150_000, 250_000, 250_000]);
+  });
+
+  it("separa garantido (contrato com prazo) de sem prazo e acaba quando o contrato acaba", () => {
+    const prev = previsaoDeReceita([anual, livre], itens, "2026-11", 14);
+    expect(prev[0]).toMatchObject({ garantido: 250_000, semPrazo: 50_000, porTipo: { mensalidade: 100_000, contratacao: 150_000, manutencao: 50_000, projeto: 0 } });
+    // Novembro/2026 + 12 meses = último mês em outubro/2027.
+    expect(prev.find((m) => m.mes === "2027-10")?.garantido).toBe(200_000);
+    expect(prev.find((m) => m.mes === "2027-11")?.garantido).toBe(0);
+    expect(prev.find((m) => m.mes === "2027-11")?.semPrazo).toBe(50_000);
+  });
+
+  it("contrato encerrado não entra; restante só para contrato com prazo", () => {
+    expect(previsaoDeReceita([{ ...anual, status: "cancelado", encerradoEm: "2026-11-01" }], itens, "2026-12", 3).every((m) => m.total === 0)).toBe(true);
+    // Dez a Jan em promoção (2 × 1.000) + Fev a Out cheios (9 × 2.000).
+    expect(restanteDoContrato(anual, itens, "2026-12")).toBe(2 * 100_000 + 9 * 200_000);
+    expect(restanteDoContrato(livre, itens, "2026-12")).toBeNull();
   });
 });

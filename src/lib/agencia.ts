@@ -1,4 +1,4 @@
-import type { ServicoUrutau } from "@/db/schema";
+import type { ServicoUrutau, TipoItemContrato } from "@/db/schema";
 import { type Data, type Mes, mesDe, somarMeses } from "./datas";
 import { type Centavos, PCM_100, type Pcm } from "./dinheiro";
 import { type ContratoParaCalculo, type ItemCobravel, NOME_SERVICO_URUTAU, itemNoMes, mensalidadeNoMes, ultimoMesDoContrato } from "./contratos-urutau";
@@ -16,6 +16,7 @@ export interface ContratoDaAgencia extends ContratoParaCalculo {
 
 export type ItemDaAgencia = ItemCobravel & {
   id: string;
+  tipo?: TipoItemContrato;
   contratoId: string;
   servico: ServicoUrutau;
 };
@@ -116,3 +117,46 @@ export const NOME_CATEGORIA_CUSTO: Record<"ferramenta" | "freelancer" | "imposto
   estrutura: "Estrutura",
   outro: "Outros",
 };
+
+export interface MesPrevisto {
+  mes: Mes;
+  total: Centavos;
+  /** De contratos com prazo (ex.: 12 meses): é o que já está fechado. */
+  garantido: Centavos;
+  /** De contratos sem prazo: continua enquanto o cliente não cancelar. */
+  semPrazo: Centavos;
+  porTipo: Record<TipoItemContrato, Centavos>;
+}
+
+/**
+ * Quanto os contratos ativos vão cobrar em cada um dos próximos `n` meses (a partir de `de`, inclusive),
+ * com promoção, desconto e fim de prazo já aplicados. Não inclui o que está atrasado: isso é "a receber".
+ */
+export function previsaoDeReceita(lista: ContratoDaAgencia[], itens: ItemDaAgencia[], de: Mes, n = 12): MesPrevisto[] {
+  const ativos = lista.filter((c) => c.status === "ativo");
+  return Array.from({ length: n }, (_, k) => {
+    const mes = somarMeses(de, k);
+    const m: MesPrevisto = { mes, total: 0, garantido: 0, semPrazo: 0, porTipo: { mensalidade: 0, manutencao: 0, contratacao: 0, projeto: 0 } };
+    for (const c of ativos) {
+      for (const i of itens) {
+        if (i.contratoId !== c.id) continue;
+        const v = itemNoMes(c, i, mes);
+        if (!v || !v.valor) continue;
+        m.total += v.valor;
+        if (c.meses) m.garantido += v.valor;
+        else m.semPrazo += v.valor;
+        m.porTipo[i.tipo ?? (i.recorrencia === "mensal" ? "mensalidade" : "projeto")] += v.valor;
+      }
+    }
+    return m;
+  });
+}
+
+/** O que ainda falta cobrar de um contrato com prazo, do mês `de` até o fim (null = sem prazo). */
+export function restanteDoContrato(c: ContratoDaAgencia, itens: ItemDaAgencia[], de: Mes): Centavos | null {
+  const fim = ultimoMesDoContrato(c);
+  if (!fim || !c.meses) return null;
+  let total = 0;
+  for (let mes = de; mes <= fim; mes = somarMeses(mes, 1)) for (const i of itens) if (i.contratoId === c.id) total += itemNoMes(c, i, mes)?.valor ?? 0;
+  return total;
+}
