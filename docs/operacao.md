@@ -4,12 +4,14 @@ Curto de propósito. Nada de senha ou connection string aqui: elas ficam só nas
 
 ## Como está montado
 
-| Peça | Projeto Vercel | Banco (Neon) | Variáveis |
+| Peça | Projeto Vercel e endereço | Banco (Neon) | Variáveis próprias |
 |---|---|---|---|
-| Central e app | `app-urutau` | produção | `DATABASE_URL`, `DEMO_DATABASE_URL`, `CRON_SECRET` e as de IA/WhatsApp |
-| Painel de verdade | projeto novo de produção | produção (o mesmo do app) | `DATABASE_URL`, `PAINEL_URL_DEMO` |
-| Demonstração | `painel-urutau` (painel-urutau.vercel.app) | projeto Neon só de demos | `DATABASE_URL` (banco da demo), `PAINEL_MODO=demo`, `PAINEL_URL_REAL` |
+| Central e app | `app-urutau` (app-urutau.vercel.app) | produção | `DATABASE_URL`, `DEMO_DATABASE_URL`, `CRON_SECRET`, `CHAVE_SEGREDOS`, IA |
+| Painel de verdade | `painel-urutau` (painel-urutau.vercel.app e meu-painel-urutau.vercel.app) | produção (o mesmo do app) | `DATABASE_URL`, `CHAVE_SEGREDOS` (igual à do app), `ANTHROPIC_API_KEY`, `BLOB_READ_WRITE_TOKEN`, `PAINEL_URL_DEMO` |
+| Demonstração | `demo-painel-urutau` (demo-painel-urutau.vercel.app) | projeto Neon só de demos | `DATABASE_URL` (banco da demo), `PAINEL_MODO=demo`, `PAINEL_URL_REAL`, `PAINEL_URL_DEMO`, `CHAVE_SEGREDOS` própria (aleatória) |
 
+- `CHAVE_SEGREDOS` cifra os tokens do WhatsApp e do Buffer: no app e no painel de verdade tem de ser **a mesma**. Está marcada como sensível na Vercel (ninguém consegue ler), então não crie outro projeto de produção do painel: publique sempre no `painel-urutau`.
+- Links antigos `painel-urutau.vercel.app/demo?ramo=…` continuam valendo: redirecionam para a demonstração.
 - O app é quem migra. O build dele roda `db:migrate` (produção) e `db:migrate:demo` (banco da demo). Se `DEMO_DATABASE_URL` for igual ao de produção, o build para.
 - Sem `PAINEL_MODO`, o painel nunca cria nem apaga demo: `/demo` manda para a demonstração.
 - Com `PAINEL_MODO=demo`, entrar e criar conta mandam para o painel de verdade.
@@ -36,7 +38,9 @@ Painel, depois do app (o schema já tem de estar migrado):
 ```sh
 cd painel-urutau && node scripts/sincronizar.mjs --conferir   # tem de dizer "Nada para copiar"
 git -C painel-urutau worktree add ../deploy-painel <branch-ou-commit>
-cd ../deploy-painel && npm ci && npx vercel deploy --prod      # no projeto de produção e no da demo
+cd ../deploy-painel && npx vercel link --project painel-urutau --scope urutau --yes && npx vercel deploy --prod
+# e a demonstração: o mesmo commit, ligado a demo-painel-urutau (demo antes, produção depois)
+# o `vercel link` cria .env.local e mexe no .gitignore: apague o .env.local e desfaça o .gitignore
 ```
 
 Ordem: **app primeiro, painel depois**. O painel não migra nada.
@@ -73,7 +77,7 @@ Ensaio: fazer os passos 1 a 3 e o 6 uma vez por trimestre, para saber que funcio
 Uma vez só, no banco de produção:
 
 1. A pessoa cria a conta no painel de verdade (`/cadastrar`, e-mail e senha dela).
-2. `DATABASE_URL="<produção>" npm run cliente-zero -- email@da.conta`, com a variável colada direto no terminal e sem gravar em arquivo.
+2. Num terminal seu (fora de qualquer chat ou gravação): `DATABASE_URL="<produção>" npm run cliente-zero -- email@da.conta`. A string de produção fica em Neon → Connect; não grave em arquivo.
 
 O script cria a empresa "Urutau" (agência, Maricá, Simples), liga à Central e põe a conta como dona. Rodar de novo não duplica nada.
 
