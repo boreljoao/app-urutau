@@ -8,6 +8,7 @@ import { obterDb } from "@/db";
 import { sessoes, usuarios } from "@/db/schema";
 import type { EstadoForm } from "@/lib/estado-form";
 import { errosPorCampo, formParaObjeto } from "@/lib/validacao";
+import { freio } from "@/servidor/freio";
 import { registrarAuditoria } from "./auditoria";
 import { conferirSenha, exigirUsuario, hashSenha, hashToken, NOME_COOKIE } from "./auth";
 
@@ -44,6 +45,9 @@ export async function trocarSenha(_: EstadoForm, fd: FormData): Promise<EstadoFo
   const eu = await exigirUsuario();
   const r = esquemaSenha.safeParse(formParaObjeto(fd));
   if (!r.success) return { erros: errosPorCampo(r.error) };
+  // Sessão roubada não pode ficar chutando a senha atual.
+  if (r.data.atual.length > 200 || !(await freio(`senha:conta:${eu.id}`, 5, 15 * 60)))
+    return { erros: { atual: "Muitas tentativas. Espere 15 minutos e tente de novo." } };
   const db = obterDb();
   const [u] = await db.select({ senhaHash: usuarios.senhaHash }).from(usuarios).where(eq(usuarios.id, eu.id)).limit(1);
   if (!u || !(await conferirSenha(u.senhaHash, r.data.atual))) return { erros: { atual: "Senha atual incorreta" } };

@@ -6,6 +6,7 @@ import { leadDoSite } from "@/lib/servidor/comercial";
 import { cors, origemPermitida } from "@/lib/servidor/site-origem";
 import { registrarVisitante } from "@/lib/servidor/visitantes";
 import { normalizarTelefone } from "@/lib/validacao";
+import { freioPorIp } from "@/servidor/freio";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,11 @@ export async function POST(req: Request) {
   const r = esquema.safeParse(corpo);
   if (!r.success) return new Response("Dados inválidos", { status: 400, headers: cors(origem) });
   const d = r.data;
+  // A origem só segura o navegador: de fora, qualquer um manda o cabeçalho que quiser. Os freios
+  // impedem encher o Comercial de leads falsos (e o banco de eventos) a partir de um IP.
+  const vaiVirarLead = d.tipo === "contato" || d.tipo === "diagnostico";
+  if (!(await freioPorIp("site:evento", 120, 10 * 60, req)) || (vaiVirarLead && !(await freioPorIp("site:lead", 5, 60 * 60, req))))
+    return new Response("Muitos envios", { status: 429, headers: cors(origem) });
   const db = obterDb();
   const visitanteId = codigoDeVisitanteValido(d.visitante) ? d.visitante : null;
   if (visitanteId) {
