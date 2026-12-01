@@ -138,6 +138,28 @@ export const sessoes = pgTable(
   (t) => [index("sessoes_usuario_idx").on(t.usuarioId)],
 );
 
+/**
+ * Pedidos de "esqueci minha senha". O token cru vai no link do e-mail; aqui fica só o hash.
+ * Uso único (usadoEm) e validade curta (expiraEm). Nada a ver com "recuperar clientes".
+ */
+export const recuperacoesSenha = pgTable(
+  "recuperacoes_senha",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    usuarioId: uuid("usuario_id")
+      .notNull()
+      .references(() => usuarios.id, { onDelete: "cascade" }),
+    /** sha-256 do token que foi no link do e-mail; o token cru nunca é guardado. */
+    tokenHash: text("token_hash").notNull().unique(),
+    expiraEm: timestamp("expira_em", { withTimezone: true }).notNull(),
+    /** Preenchido quando o link é usado: a partir daí o token não serve mais. */
+    usadoEm: timestamp("usado_em", { withTimezone: true }),
+    solicitadoIp: text("solicitado_ip"),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index("recuperacoes_senha_usuario_idx").on(t.usuarioId)],
+);
+
 // ─── Empresa ─────────────────────────────────────────────────────────────────
 
 export const empresas = pgTable(
