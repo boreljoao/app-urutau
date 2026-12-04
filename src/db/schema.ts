@@ -303,6 +303,33 @@ export const fontesReceita = pgTable(
   (t) => [unique("fontes_empresa_id_uq").on(t.empresaId, t.id)],
 );
 
+/**
+ * Quem vende (CRM): pode ter login (usuario_id) ou não — muita loja tem vendedor sem acesso ao
+ * painel. A comissão (pcm: 1% = 1.000) e a meta do mês são por vendedor; vendas e negócios do funil
+ * apontam para cá. Nunca se apaga de verdade: sair da equipe é `ativo = false`.
+ */
+export const vendedores = pgTable(
+  "vendedores",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id")
+      .notNull()
+      .references(() => empresas.id, { onDelete: "cascade" }),
+    nome: text("nome").notNull(),
+    usuarioId: uuid("usuario_id").references(() => usuarios.id, { onDelete: "set null" }),
+    comissaoPcm: integer("comissao_pcm").notNull().default(0),
+    metaMesCentavos: centavos("meta_mes_centavos"),
+    ativo: boolean("ativo").notNull().default(true),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    unique("vendedores_empresa_id_uq").on(t.empresaId, t.id),
+    check("vendedores_comissao", sql`${t.comissaoPcm} between 0 and 100000`),
+    check("vendedores_meta", sql`${t.metaMesCentavos} is null or ${t.metaMesCentavos} > 0`),
+  ],
+);
+
 export const vendas = pgTable(
   "vendas",
   {
@@ -319,6 +346,8 @@ export const vendas = pgTable(
     /** Prevista enquanto a_receber; efetiva quando recebido. */
     dataRecebimento: date("data_recebimento").notNull(),
     clienteId: uuid("cliente_id"),
+    /** Quem vendeu (CRM): base da comissão, da meta e do ranking. */
+    vendedorId: uuid("vendedor_id"),
     origem: origemVendaEnum("origem").notNull().default("manual"),
     /**
      * Caixa: a mesma intenção de venda (um carrinho) mandada duas vezes — clique duplo, rede que
@@ -352,6 +381,12 @@ export const vendas = pgTable(
       columns: [t.empresaId, t.clienteId],
       foreignColumns: [clientes.empresaId, clientes.id],
     }),
+    foreignKey({
+      name: "vendas_vendedor_fk",
+      columns: [t.empresaId, t.vendedorId],
+      foreignColumns: [vendedores.empresaId, vendedores.id],
+    }),
+    index("vendas_empresa_vendedor_idx").on(t.empresaId, t.vendedorId, t.data),
     index("vendas_empresa_conferir_idx").on(t.empresaId).where(sql`${t.conferidoEm} is null and ${t.excluidoEm} is null`),
     index("vendas_empresa_cliente_idx").on(t.empresaId, t.clienteId),
     check("vendas_valor_positivo", sql`${t.valorCentavos} > 0`),
@@ -1107,6 +1142,7 @@ export type Modulo = (typeof moduloEnum.enumValues)[number];
 export type OrigemVenda = (typeof origemVendaEnum.enumValues)[number];
 export type StatusAgendamento = (typeof statusAgendamentoEnum.enumValues)[number];
 export type Agendamento = typeof agendamentos.$inferSelect;
+export type Vendedor = typeof vendedores.$inferSelect;
 export type TipoMeta = (typeof tipoMetaEnum.enumValues)[number];
 export type OrigemLead = (typeof origemLeadEnum.enumValues)[number];
 export type EtapaLead = (typeof etapaLeadEnum.enumValues)[number];
@@ -1747,6 +1783,8 @@ export const negociosImoveis = pgTable(
     /** Portal, site, indicação, placa, WhatsApp, Instagram… */
     origem: text("origem").notNull().default(""),
     corretor: text("corretor").notNull().default(""),
+    /** Responsável pelo negócio (CRM). `corretor` fica para os negócios antigos, em texto livre. */
+    vendedorId: uuid("vendedor_id"),
     /** O que o cliente procura, nas palavras dele. */
     procura: text("procura").notNull().default(""),
     proximoPasso: text("proximo_passo").notNull().default(""),
@@ -1763,6 +1801,7 @@ export const negociosImoveis = pgTable(
   (t) => [
     foreignKey({ name: "negocios_cliente_fk", columns: [t.empresaId, t.clienteId], foreignColumns: [clientes.empresaId, clientes.id] }),
     foreignKey({ name: "negocios_imovel_fk", columns: [t.empresaId, t.imovelId], foreignColumns: [imoveis.empresaId, imoveis.id] }),
+    foreignKey({ name: "negocios_vendedor_fk", columns: [t.empresaId, t.vendedorId], foreignColumns: [vendedores.empresaId, vendedores.id] }),
     index("negocios_empresa_etapa_idx").on(t.empresaId, t.etapa),
   ],
 );
