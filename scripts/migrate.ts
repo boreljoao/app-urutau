@@ -2,6 +2,13 @@ import "dotenv/config";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { criarConexao, descreverBanco, normalizarUrl, urlDoBanco } from "../src/db";
 
+// Na Vercel, só a publicação de produção migra. Com o GitHub ligado, cada ramo enviado vira uma
+// prévia, e a prévia enxerga o banco de produção (POSTGRES_URL): um ramo em teste não pode mudá-lo.
+if (process.env.VERCEL && process.env.VERCEL_ENV !== "production") {
+  console.log(`Prévia (${process.env.VERCEL_ENV ?? "sem ambiente"}): não migra nenhum banco.`);
+  process.exit(0);
+}
+
 // --demo: o banco da demonstração do painel (DEMO_DATABASE_URL). Sem a variável, pula sem falhar.
 const demo = process.argv.includes("--demo");
 const argumento = process.argv.slice(2).find((a) => !a.startsWith("--"));
