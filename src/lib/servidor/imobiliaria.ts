@@ -13,10 +13,12 @@ import {
   imoveis,
   negociosImoveis,
   vendas,
+  vendedores,
 } from "@/db/schema";
 import { type Data, somarDias } from "@/lib/datas";
 import { ETAPAS_ABERTAS, comissao, divisaoAluguel, nomeTipo } from "@/lib/imobiliaria";
 import { registrarAuditoria } from "./auditoria";
+import { vendedorDaEmpresa } from "./vendedores";
 
 /**
  * Imobiliária: carteira de imóveis, funil de negócios, contratos de locação e o aluguel de cada
@@ -167,6 +169,8 @@ export interface DadosNegocio {
   valorCentavos: number | null;
   origem: string;
   corretor: string;
+  /** Responsável (CRM). */
+  vendedorId: string | null;
   procura: string;
   proximoPasso: string;
   proximoEm: Data | null;
@@ -180,6 +184,7 @@ async function imovelValido(db: BancoDeDados | Tx, empresaId: string, id: string
 export async function salvarNegocio(db: BancoDeDados, empresaId: string, usuarioId: string, id: string | null, d: DadosNegocio) {
   if (!(await clienteDaEmpresa(db, empresaId, d.clienteId))) throw new ErroImobiliaria("Cliente não encontrado.");
   if (!(await imovelValido(db, empresaId, d.imovelId))) throw new ErroImobiliaria("Imóvel não encontrado.");
+  if (!(await vendedorDaEmpresa(db, empresaId, d.vendedorId))) throw new ErroImobiliaria("Vendedor não encontrado.");
   if (id) {
     const [n] = await db
       .update(negociosImoveis)
@@ -214,10 +219,18 @@ async function fonteDaEmpresa(tx: Tx, empresaId: string, nome: RegExp) {
 }
 
 /**
- * Fechou: o negócio vai para "fechado", o imóvel para vendido/alugado e a comissão da
- * imobiliária entra como venda (a receber até o dia combinado). Travado: dois cliques fecham uma vez.
+ * Fechou: o negócio vai para "fechado" e entra como venda (a receber até o dia combinado), com o
+ * vendedor do negócio. Na imobiliária (modo "comissao") entra só a comissão e o imóvel vira
+ * vendido/alugado; nos outros ramos (modo "venda") entra o valor cheio. Travado: dois cliques fecham uma vez.
  */
-export async function fecharNegocio(db: BancoDeDados, empresaId: string, usuarioId: string, id: string, f: { valorCentavos: number; comissaoPcm: number; data: Data; recebido: boolean }) {
+export async function fecharNegocio(
+  db: BancoDeDados,
+  empresaId: string,
+  usuarioId: string,
+  id: string,
+  f: { valorCentavos: number; comissaoPcm: number; data: Data; recebido: boolean; modo?: "comissao" | "venda"; formaPagamento?: (typeof vendas.$inferInsert)["formaPagamento"] },
+) {
+  const modo = f.modo ?? "comissao";
   if (!(f.valorCentavos > 0)) throw new ErroImobiliaria("Informe o valor fechado.");
   return db.transaction(async (tx) => {
     const [n] = await tx
@@ -227,7 +240,7 @@ export async function fecharNegocio(db: BancoDeDados, empresaId: string, usuario
       .for("update");
     if (!n) throw new ErroImobiliaria("Negócio não encontrado.");
     if (n.etapa === "fechado" || n.vendaId) throw new ErroImobiliaria("Este negócio já foi fechado.");
-    const valorComissao = comissao(f.valorCentavos, f.comissaoPcm);
+    const valorComissao = modo === "venda" ? f.valorCentavos : comissao(f.valorCentavos, f.comissaoPcm);
     let imovelTexto = "";
     if (n.imovelId) {
       const [i] = await tx.select().from(imoveis).where(and(eq(imoveis.id, n.imovelId), eq(imoveis.empresaId, empresaId))).for("update");
@@ -241,19 +254,20 @@ export async function fecharNegocio(db: BancoDeDados, empresaId: string, usuario
     }
     let vendaId: string | null = null;
     if (valorComissao > 0) {
-      const fonte = await fonteDaEmpresa(tx, empresaId, n.tipo === "locacao" ? /loca/i : /venda/i);
+      const fonte = await fonteDaEmpresa(tx, empresaId, modo === "venda" ? /./ : n.tipo === "locacao" ? /loca/i : /venda/i);
       const [v] = await tx
         .insert(vendas)
         .values({
           empresaId,
           data: f.data,
           valorCentavos: valorComissao,
-          descricao: `Comissão de ${n.tipo === "locacao" ? "locação" : "venda"}${imovelTexto}`.slice(0, 300),
+          descricao: (modo === "venda" ? n.procura || "Venda do funil" : `Comissão de ${n.tipo === "locacao" ? "locação" : "venda"}${imovelTexto}`).slice(0, 300),
           fonteReceitaId: fonte,
-          formaPagamento: "transferencia",
+          formaPagamento: f.formaPagamento ?? (modo === "venda" ? "pix" : "transferencia"),
           status: f.recebido ? "recebido" : "a_receber",
           dataRecebimento: f.recebido ? f.data : somarDias(f.data, 30),
           clienteId: n.clienteId,
+          vendedorId: n.vendedorId,
           criadoPor: usuarioId,
         })
         .returning({ id: vendas.id });
@@ -278,9 +292,11 @@ export async function listarNegocios(db: BancoDeDados, empresaId: string, desdeF
       imovelTitulo: imoveis.titulo,
       imovelBairro: imoveis.bairro,
       comissaoPcm: imoveis.comissaoPcm,
+      vendedor: vendedores.nome,
     })
     .from(negociosImoveis)
     .innerJoin(clientes, and(eq(clientes.id, negociosImoveis.clienteId), eq(clientes.empresaId, negociosImoveis.empresaId)))
+    .leftJoin(vendedores, and(eq(vendedores.id, negociosImoveis.vendedorId), eq(vendedores.empresaId, negociosImoveis.empresaId)))
     .leftJoin(imoveis, and(eq(imoveis.id, negociosImoveis.imovelId), eq(imoveis.empresaId, negociosImoveis.empresaId)))
     .where(
       and(
@@ -291,7 +307,7 @@ export async function listarNegocios(db: BancoDeDados, empresaId: string, desdeF
     )
     .orderBy(asc(negociosImoveis.proximoEm), desc(negociosImoveis.atualizadoEm))
     .limit(500);
-  return linhas.map((l) => ({ ...l.negocio, cliente: l.cliente, telefone: l.telefone, imovelCodigo: l.imovelCodigo, imovelTitulo: l.imovelTitulo, imovelBairro: l.imovelBairro, comissaoPcm: l.comissaoPcm }));
+  return linhas.map((l) => ({ ...l.negocio, cliente: l.cliente, telefone: l.telefone, imovelCodigo: l.imovelCodigo, imovelTitulo: l.imovelTitulo, imovelBairro: l.imovelBairro, comissaoPcm: l.comissaoPcm, vendedor: l.vendedor }));
 }
 
 // ─── Locação ─────────────────────────────────────────────────────────────────

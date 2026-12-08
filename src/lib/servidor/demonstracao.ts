@@ -7,7 +7,7 @@
  * sem acesso direto ao banco. Recriar apaga a empresa anterior do mesmo nome e gera tudo de novo
  * com as datas de hoje, para a demonstração nunca parecer parada.
  */
-import { and, eq, inArray, min } from "drizzle-orm";
+import { and, eq, inArray, min, ne, notInArray } from "drizzle-orm";
 import type { BancoDeDados } from "@/db";
 import { criarPadroesDaEmpresa } from "@/db/padroes";
 import {
@@ -23,6 +23,7 @@ import {
   funcionarios,
   mensagensWhatsapp,
   receitasHistoricas,
+  usuarios,
   vendas,
   type ChaveCategoria,
   type Empresa,
@@ -496,9 +497,27 @@ function sorteio(semente: number) {
   };
 }
 
-/** Apaga a demonstração anterior do mesmo nome (tudo sai em cascata). */
+/**
+ * Empresas que são só da conta de demonstração: ela é dona e ninguém mais é membro.
+ * O nome sozinho não basta: um cliente de verdade pode se chamar "Avenida Seminovos".
+ */
+function soDaContaDeDemonstracao(db: BancoDeDados) {
+  const daConta = db
+    .select({ id: empresaUsuarios.empresaId })
+    .from(empresaUsuarios)
+    .innerJoin(usuarios, eq(usuarios.id, empresaUsuarios.usuarioId))
+    .where(and(eq(usuarios.email, EMAIL_DEMONSTRACAO), eq(empresaUsuarios.papel, "dono")));
+  const comOutraPessoa = db
+    .select({ id: empresaUsuarios.empresaId })
+    .from(empresaUsuarios)
+    .innerJoin(usuarios, eq(usuarios.id, empresaUsuarios.usuarioId))
+    .where(ne(usuarios.email, EMAIL_DEMONSTRACAO));
+  return and(inArray(empresas.id, daConta), notInArray(empresas.id, comOutraPessoa));
+}
+
+/** Apaga a demonstração anterior do mesmo ramo (tudo sai em cascata). Empresa real com o mesmo nome fica. */
 export async function apagarDemonstracao(db: BancoDeDados, ramo: Ramo) {
-  await db.delete(empresas).where(eq(empresas.nome, DEMONSTRACOES[ramo].empresa.nome));
+  await db.delete(empresas).where(and(eq(empresas.nome, DEMONSTRACOES[ramo].empresa.nome), soDaContaDeDemonstracao(db)));
 }
 
 export async function existentes(db: BancoDeDados) {
@@ -508,7 +527,7 @@ export async function existentes(db: BancoDeDados) {
     .select({ id: empresas.id, nome: empresas.nome, criadoEm: min(clientes.criadoEm) })
     .from(empresas)
     .leftJoin(clientes, eq(clientes.empresaId, empresas.id))
-    .where(inArray(empresas.nome, nomes))
+    .where(and(inArray(empresas.nome, nomes), soDaContaDeDemonstracao(db)))
     .groupBy(empresas.id);
   return Object.fromEntries(RAMOS.map((r) => [r, linhas.find((l) => l.nome === DEMONSTRACOES[r].empresa.nome) ?? null])) as Record<
     Ramo,

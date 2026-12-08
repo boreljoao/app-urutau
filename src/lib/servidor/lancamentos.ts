@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { obterDb } from "@/db";
-import { categoriasDespesa, despesas, fontesReceita, usuarios, vendas } from "@/db/schema";
+import { categoriasDespesa, despesas, fontesReceita, usuarios, vendas, vendedores } from "@/db/schema";
 import { type Mes, intervaloDoMes } from "@/lib/datas";
 import { pode } from "@/lib/permissoes";
 import type { Contexto } from "./acesso";
@@ -42,10 +42,13 @@ export async function listarVendasDoMes(ctx: Contexto, mes: Mes) {
       dataRecebimento: vendas.dataRecebimento,
       criadoPor: vendas.criadoPor,
       autor: usuarios.nome,
+      vendedorId: vendas.vendedorId,
+      vendedor: vendedores.nome,
     })
     .from(vendas)
     .innerJoin(fontesReceita, and(eq(fontesReceita.id, vendas.fonteReceitaId), eq(fontesReceita.empresaId, vendas.empresaId)))
     .leftJoin(usuarios, eq(usuarios.id, vendas.criadoPor))
+    .leftJoin(vendedores, and(eq(vendedores.id, vendas.vendedorId), eq(vendedores.empresaId, vendas.empresaId)))
     .where(
       and(
         eq(vendas.empresaId, ctx.empresa.id),

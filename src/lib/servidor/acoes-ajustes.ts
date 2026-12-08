@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { obterDb } from "@/db";
 import { categoriasDespesa, despesas, empresaUsuarios, fontesReceita, receitasHistoricas, usuarios, vendas } from "@/db/schema";
+import { ERRO_EMAIL_DEMO, ehDemo } from "@/lib/contas-demo";
 import { lerReais } from "@/lib/dinheiro";
 import type { EstadoForm } from "@/lib/estado-form";
 import { errosPorCampo, esquemaCategoria, esquemaFonte, formParaObjeto } from "@/lib/validacao";
@@ -111,6 +112,7 @@ export async function adicionarMembro(empresaId: string, _: EstadoForm, fd: Form
   const valores = formParaObjeto(fd);
   const r = esquemaMembro.safeParse(valores);
   if (!r.success) return { erros: errosPorCampo(r.error), valores };
+  if (ehDemo(r.data.email)) return { erros: { email: ERRO_EMAIL_DEMO }, valores };
   const db = obterDb();
   const [u] = await db.select({ id: usuarios.id }).from(usuarios).where(eq(usuarios.email, r.data.email)).limit(1);
   if (!u)

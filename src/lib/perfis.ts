@@ -84,6 +84,16 @@ export const PERFIS: Record<Perfil, DefinicaoPerfil> = {
     ],
     atividadeSugerida: "servicos",
   },
+  agencia: {
+    nome: "Agência",
+    descricao: "Clientes com contrato mensal, serviços, cobranças, custos e margem.",
+    modulos: ["financas", "agenda", "whatsapp"],
+    fontes: [
+      { nome: "Mensalidades", natureza: "servico" },
+      { nome: "Projetos avulsos", natureza: "servico" },
+    ],
+    atividadeSugerida: "servicos",
+  },
   contabilidade: {
     nome: "Contabilidade",
     descricao: "Carteira de clientes, documentos prontos e calendário de obrigações.",
@@ -96,7 +106,7 @@ export const PERFIS: Record<Perfil, DefinicaoPerfil> = {
   },
 };
 
-export const ORDEM_PERFIS: Perfil[] = ["imobiliaria", "revenda_veiculos", "consultorio", "varejo", "servicos", "alimentacao", "contabilidade", "financas"];
+export const ORDEM_PERFIS: Perfil[] = ["imobiliaria", "revenda_veiculos", "consultorio", "varejo", "servicos", "alimentacao", "contabilidade", "agencia", "financas"];
 
 export const NOME_MODULO: Record<Modulo, string> = {
   financas: "Finanças",
@@ -112,6 +122,7 @@ export function telaDoModulo(perfil: Perfil, modulo: Exclude<Modulo, "financas">
   const veiculos = perfil === "revenda_veiculos";
   const consultorio = perfil === "consultorio";
   if (modulo === "agenda" && perfil === "imobiliaria") return { titulo: "Visitas", desc: "Visitas aos imóveis, com corretor e cliente" };
+  if (modulo === "agenda" && perfil === "agencia") return { titulo: "Reuniões e gravações", desc: "Reuniões com clientes, gravações e entregas" };
   if (modulo === "agenda")
     return veiculos
       ? { titulo: "Visitas e test drive", desc: "Horários marcados pelo atendente e pela equipe" }

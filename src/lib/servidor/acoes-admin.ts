@@ -6,6 +6,7 @@ import { z } from "zod";
 import { type BancoDeDados, obterDb } from "@/db";
 import { criarPadroesDaEmpresa } from "@/db/padroes";
 import { empresaModulos, empresaUsuarios, empresas, sessoes, usuarios, type Modulo } from "@/db/schema";
+import { ERRO_EMAIL_DEMO, ehDemo } from "@/lib/contas-demo";
 import type { EstadoForm } from "@/lib/estado-form";
 import { TODOS_MODULOS, escolhasParaGravar } from "@/lib/perfis";
 import { errosPorCampo, esquemaEmpresa, formParaObjeto } from "@/lib/validacao";
@@ -21,7 +22,7 @@ import { DEMONSTRACOES, EMAIL_DEMONSTRACAO, RAMOS, criarDemonstracao } from "./d
 
 const esquemaPessoa = z.object({
   pessoaNome: z.string().trim().min(2, "Informe o nome").max(80),
-  pessoaEmail: z.string().trim().toLowerCase().email("E-mail inválido"),
+  pessoaEmail: z.string().trim().toLowerCase().email("E-mail inválido").refine((e) => !ehDemo(e), ERRO_EMAIL_DEMO),
   papel: z.enum(["dono", "colaborador", "contador"]).default("dono"),
 });
 

@@ -54,7 +54,7 @@ beforeAll(async () => {
     .returning({ id: contratos.id });
   [site] = await db
     .insert(contratoItens)
-    .values({ contratoId: contrato.id, servico: "site", recorrencia: "unico", valorCentavos: 300_000, custoCentavos: 20_000, executorId: vinicius.id, executorPcm: 30_000, trouxePcm: 10_000 })
+    .values({ contratoId: contrato.id, servico: "site", tipo: "projeto", recorrencia: "unico", valorCentavos: 300_000, custoCentavos: 20_000, executorId: vinicius.id, executorPcm: 30_000, trouxePcm: 10_000 })
     .returning({ id: contratoItens.id });
   [trafego] = await db
     .insert(contratoItens)
@@ -67,9 +67,10 @@ afterAll(async () => {
 });
 
 describe("regras iniciais", () => {
-  it("a migração traz a tabela combinada", async () => {
+  it("a migração traz a tabela combinada (execução 15% em tudo desde 24/11/2026)", async () => {
     const r = await lerRegras(db);
-    expect(r).toMatchObject({ site: 30_000, trafego: 35_000, reels: 35_000, post: 35_000 });
+    expect(Object.values(r)).toHaveLength(10);
+    expect(new Set(Object.values(r))).toEqual(new Set([15_000]));
     expect(await lerParametros(db)).toEqual({ trouxePcm: 10_000, caixaPcm: 10_000, diferencaPcm: 5_000, socioMaiorId: null });
   });
 });

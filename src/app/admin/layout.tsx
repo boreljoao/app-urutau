@@ -5,13 +5,14 @@ import { Presenca } from "@/components/Presenca";
 import { obterDb } from "@/db";
 import { exigirSuperadmin } from "@/lib/servidor/acesso";
 import { listarEquipe } from "@/lib/servidor/central";
+import { contarNovidadesDaEquipe } from "@/lib/servidor/solicitacoes";
 import { sair } from "../(publico)/acoes";
 
 export const metadata = { title: { template: "%s · Central Urutau", default: "Central Urutau" } };
 
 export default async function LayoutCentral({ children }: { children: React.ReactNode }) {
   const eu = await exigirSuperadmin();
-  const equipe = await listarEquipe(obterDb());
+  const [equipe, novasSolicitacoes] = await Promise.all([listarEquipe(obterDb()), contarNovidadesDaEquipe(obterDb()).catch(() => 0)]);
   const posicao = Math.max(0, equipe.findIndex((p) => p.id === eu.id));
   return (
     <div className="central min-h-dvh">
@@ -23,7 +24,7 @@ export default async function LayoutCentral({ children }: { children: React.Reac
               urutau <span className="text-suave">central</span>
             </span>
           </Link>
-          <Navegacao socio={eu.socio} />
+          <Navegacao socio={eu.socio} novidades={{ "/admin/solicitacoes": novasSolicitacoes }} />
           <div className="ml-auto flex items-center gap-3">
             <Link href="/admin/conta" className="flex items-center gap-2 text-sm text-suave hover:text-texto">
               <span className="hidden sm:inline">{eu.nome.split(" ")[0]}</span>

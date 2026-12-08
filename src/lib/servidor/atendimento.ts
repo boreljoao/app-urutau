@@ -28,6 +28,7 @@ import {
 import { hoje } from "@/lib/datas";
 import { registrarAuditoria } from "./auditoria";
 import { acharOuCriarPorTelefone } from "./clientes";
+import { abrirNegocioDeEntrada, anotarProcuraDoWhatsapp } from "./entrada-funil";
 import { decifrar } from "./segredos";
 import { enfileirar } from "./tarefas";
 
@@ -133,9 +134,11 @@ async function registrarEntrada(
     if (repetida) return null; // a Meta reenvia o mesmo webhook quando demoramos a responder
   }
   let clienteId: string | null = null;
+  let clienteNovo = false;
   if (e.canal === "whatsapp" && /^[0-9]{10,15}$/.test(e.telefone)) {
-    const { cliente } = await acharOuCriarPorTelefone(db, e.empresaId, e.telefone, e.nome ?? "");
+    const { cliente, novo } = await acharOuCriarPorTelefone(db, e.empresaId, e.telefone, e.nome ?? "");
     clienteId = cliente?.id ?? null;
+    clienteNovo = novo && !!cliente;
   }
   const [conversa] = await db
     .insert(conversas)
@@ -159,6 +162,8 @@ async function registrarEntrada(
     .onConflictDoNothing()
     .returning({ id: mensagensWhatsapp.id });
   if (!mensagem) return null;
+  // Quem fala pela primeira vez é um contato novo: entra no funil para ninguém esquecer de responder.
+  if (clienteNovo && clienteId) await abrirNegocioDeEntrada(db, { empresaId: e.empresaId, clienteId, origem: "WhatsApp", procura: e.texto, agora: e.em });
   return { conversa, mensagemId: mensagem.id };
 }
 
@@ -269,6 +274,7 @@ async function executarFerramenta(db: BancoDeDados, c: Conversa, nome: string, i
     const p = entradas.anotar_atendimento.safeParse(input);
     if (!p.success) return { resumo: "anotação inválida", resultado: "Dados inválidos: informe intencao e resumo.", erro: true };
     await db.update(conversas).set({ intencao: p.data.intencao, resumo: p.data.resumo }).where(eq(conversas.id, c.id));
+    if (c.clienteId && !simulado) await anotarProcuraDoWhatsapp(db, c.empresaId, c.clienteId, p.data.resumo);
     return { resumo: `${NOME_INTENCAO[p.data.intencao]}: ${p.data.resumo}`, resultado: "Anotado." };
   }
   if (nome === "salvar_cliente") {

@@ -7,15 +7,17 @@ const LINKS: { href: string; rotulo: string; exato?: boolean; tambem?: string[];
   { href: "/admin", rotulo: "Visão geral", exato: true },
   { href: "/admin/equipe", rotulo: "Equipe" },
   { href: "/admin/clientes", rotulo: "Clientes", tambem: ["/admin/empresas"] },
+  { href: "/admin/solicitacoes", rotulo: "Solicitações" },
   { href: "/admin/comercial", rotulo: "Comercial" },
   { href: "/admin/atendimento", rotulo: "Atendimento" },
   { href: "/admin/assistente", rotulo: "Assistente" },
   { href: "/admin/receita", rotulo: "Receita", soSocio: true },
   { href: "/admin/ganhos", rotulo: "Meus ganhos" },
+  { href: "/admin/erros", rotulo: "Erros" },
 ];
 
 /** A tela aberta só muda de cinza para claro: nada de pílula colorida. */
-export function Navegacao({ socio }: { socio: boolean }) {
+export function Navegacao({ socio, novidades = {} }: { socio: boolean; novidades?: Record<string, number> }) {
   const caminho = usePathname();
   return (
     <nav aria-label="Central" className="flex items-center gap-4 overflow-x-auto sm:gap-5">
@@ -29,6 +31,11 @@ export function Navegacao({ socio }: { socio: boolean }) {
             className={`whitespace-nowrap text-sm font-semibold transition-colors ${ativo ? "text-texto" : "text-suave hover:text-texto"}`}
           >
             {l.rotulo}
+            {novidades[l.href] ? (
+              <span className="ml-1 rounded-full bg-[var(--destaque)] px-1.5 text-[11px] font-bold text-[var(--fundo)]" aria-label={`${novidades[l.href]} novidades`}>
+                {novidades[l.href]}
+              </span>
+            ) : null}
           </Link>
         );
       })}

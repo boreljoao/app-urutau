@@ -88,6 +88,7 @@ export const perfilEnum = pgEnum("perfil_empresa", [
   "alimentacao",
   "contabilidade",
   "imobiliaria",
+  "agencia",
 ]);
 export const moduloEnum = pgEnum("modulo", ["financas", "agenda", "estoque", "whatsapp"]);
 /** Por onde a venda entrou. Só "manual" já nasce conferida; as automáticas esperam o check do dono. */
@@ -135,6 +136,28 @@ export const sessoes = pgTable(
     criadoEm: criadoEm(),
   },
   (t) => [index("sessoes_usuario_idx").on(t.usuarioId)],
+);
+
+/**
+ * Pedidos de "esqueci minha senha". O token cru vai no link do e-mail; aqui fica só o hash.
+ * Uso único (usadoEm) e validade curta (expiraEm). Nada a ver com "recuperar clientes".
+ */
+export const recuperacoesSenha = pgTable(
+  "recuperacoes_senha",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    usuarioId: uuid("usuario_id")
+      .notNull()
+      .references(() => usuarios.id, { onDelete: "cascade" }),
+    /** sha-256 do token que foi no link do e-mail; o token cru nunca é guardado. */
+    tokenHash: text("token_hash").notNull().unique(),
+    expiraEm: timestamp("expira_em", { withTimezone: true }).notNull(),
+    /** Preenchido quando o link é usado: a partir daí o token não serve mais. */
+    usadoEm: timestamp("usado_em", { withTimezone: true }),
+    solicitadoIp: text("solicitado_ip"),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index("recuperacoes_senha_usuario_idx").on(t.usuarioId)],
 );
 
 // ─── Empresa ─────────────────────────────────────────────────────────────────
@@ -280,6 +303,33 @@ export const fontesReceita = pgTable(
   (t) => [unique("fontes_empresa_id_uq").on(t.empresaId, t.id)],
 );
 
+/**
+ * Quem vende (CRM): pode ter login (usuario_id) ou não — muita loja tem vendedor sem acesso ao
+ * painel. A comissão (pcm: 1% = 1.000) e a meta do mês são por vendedor; vendas e negócios do funil
+ * apontam para cá. Nunca se apaga de verdade: sair da equipe é `ativo = false`.
+ */
+export const vendedores = pgTable(
+  "vendedores",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id")
+      .notNull()
+      .references(() => empresas.id, { onDelete: "cascade" }),
+    nome: text("nome").notNull(),
+    usuarioId: uuid("usuario_id").references(() => usuarios.id, { onDelete: "set null" }),
+    comissaoPcm: integer("comissao_pcm").notNull().default(0),
+    metaMesCentavos: centavos("meta_mes_centavos"),
+    ativo: boolean("ativo").notNull().default(true),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    unique("vendedores_empresa_id_uq").on(t.empresaId, t.id),
+    check("vendedores_comissao", sql`${t.comissaoPcm} between 0 and 100000`),
+    check("vendedores_meta", sql`${t.metaMesCentavos} is null or ${t.metaMesCentavos} > 0`),
+  ],
+);
+
 export const vendas = pgTable(
   "vendas",
   {
@@ -296,6 +346,8 @@ export const vendas = pgTable(
     /** Prevista enquanto a_receber; efetiva quando recebido. */
     dataRecebimento: date("data_recebimento").notNull(),
     clienteId: uuid("cliente_id"),
+    /** Quem vendeu (CRM): base da comissão, da meta e do ranking. */
+    vendedorId: uuid("vendedor_id"),
     origem: origemVendaEnum("origem").notNull().default("manual"),
     /**
      * Caixa: a mesma intenção de venda (um carrinho) mandada duas vezes — clique duplo, rede que
@@ -329,6 +381,12 @@ export const vendas = pgTable(
       columns: [t.empresaId, t.clienteId],
       foreignColumns: [clientes.empresaId, clientes.id],
     }),
+    foreignKey({
+      name: "vendas_vendedor_fk",
+      columns: [t.empresaId, t.vendedorId],
+      foreignColumns: [vendedores.empresaId, vendedores.id],
+    }),
+    index("vendas_empresa_vendedor_idx").on(t.empresaId, t.vendedorId, t.data),
     index("vendas_empresa_conferir_idx").on(t.empresaId).where(sql`${t.conferidoEm} is null and ${t.excluidoEm} is null`),
     index("vendas_empresa_cliente_idx").on(t.empresaId, t.clienteId),
     check("vendas_valor_positivo", sql`${t.valorCentavos} > 0`),
@@ -804,6 +862,33 @@ export const limitesUso = pgTable("limites_uso", {
   contagem: integer("contagem").notNull().default(0),
 });
 
+/**
+ * Erros do servidor (app e painel), agrupados: o mesmo erro na mesma tela vira uma linha com contagem.
+ * Guarda só o padrão da rota (ex.: /[empresaId]/vendas), nunca o endereço com valores (tokens, ids)
+ * nem dados do pedido. A rotina diária apaga os resolvidos e os parados há mais de 30 dias.
+ */
+export const errosApp = pgTable(
+  "erros_app",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** "app", "painel" ou "painel-demo". */
+    app: text("app").notNull(),
+    assinatura: text("assinatura").notNull(),
+    mensagem: text("mensagem").notNull(),
+    digest: text("digest"),
+    rota: text("rota"),
+    metodo: text("metodo"),
+    /** render, route, action ou proxy. */
+    tipo: text("tipo"),
+    pilha: text("pilha"),
+    ocorrencias: integer("ocorrencias").notNull().default(1),
+    primeiraEm: timestamp("primeira_em", { withTimezone: true }).notNull().defaultNow(),
+    ultimaEm: timestamp("ultima_em", { withTimezone: true }).notNull().defaultNow(),
+    resolvidoEm: timestamp("resolvido_em", { withTimezone: true }),
+  },
+  (t) => [unique("erros_app_assinatura").on(t.assinatura), index("erros_app_ultima_idx").on(t.ultimaEm)],
+);
+
 export const auditoria = pgTable(
   "auditoria",
   {
@@ -1057,6 +1142,7 @@ export type Modulo = (typeof moduloEnum.enumValues)[number];
 export type OrigemVenda = (typeof origemVendaEnum.enumValues)[number];
 export type StatusAgendamento = (typeof statusAgendamentoEnum.enumValues)[number];
 export type Agendamento = typeof agendamentos.$inferSelect;
+export type Vendedor = typeof vendedores.$inferSelect;
 export type TipoMeta = (typeof tipoMetaEnum.enumValues)[number];
 export type OrigemLead = (typeof origemLeadEnum.enumValues)[number];
 export type EtapaLead = (typeof etapaLeadEnum.enumValues)[number];
@@ -1073,6 +1159,8 @@ export const statusCobrancaEnum = pgEnum("status_cobranca", ["a_receber", "pago"
 export const tipoGanhoEnum = pgEnum("tipo_ganho", ["trouxe", "execucao"]);
 export const statusGanhoEnum = pgEnum("status_ganho", ["a_pagar", "pago"]);
 export const categoriaCustoEnum = pgEnum("categoria_custo", ["ferramenta", "freelancer", "imposto", "marketing", "estrutura", "outro"]);
+/** O que é cada valor do contrato: mensalidade e manutenção são por mês; contratação (a "luva") e projeto, uma vez. */
+export const tipoItemContratoEnum = pgEnum("tipo_item_contrato", ["mensalidade", "manutencao", "contratacao", "projeto"]);
 
 /**
  * Cliente da Urutau (quem paga a Urutau). Pode usar o sistema ou não: `empresaId` liga à empresa
@@ -1151,9 +1239,13 @@ export const contratoItens = pgTable(
       .notNull()
       .references(() => contratos.id, { onDelete: "cascade" }),
     servico: servicoUrutauEnum("servico").notNull(),
+    tipo: tipoItemContratoEnum("tipo").notNull().default("mensalidade"),
     descricao: text("descricao").notNull().default(""),
     recorrencia: recorrenciaEnum("recorrencia").notNull(),
     valorCentavos: centavos("valor_centavos").notNull(),
+    /** Preço de promoção nos primeiros `mesesPromocao` meses do serviço (só nos mensais); depois, `valorCentavos`. */
+    valorPromocionalCentavos: centavos("valor_promocional_centavos"),
+    mesesPromocao: integer("meses_promocao"),
     /** Custo para a Urutau, na mesma recorrência do serviço. */
     custoCentavos: centavos("custo_centavos").notNull().default(0),
     executorId: uuid("executor_id").references(() => usuarios.id, { onDelete: "set null" }),
@@ -1171,6 +1263,11 @@ export const contratoItens = pgTable(
     index("contrato_itens_contrato_idx").on(t.contratoId),
     check("contrato_itens_valores", sql`${t.valorCentavos} >= 0 and ${t.custoCentavos} >= 0`),
     check("contrato_itens_pcm", sql`${t.executorPcm} between 0 and 100000 and ${t.trouxePcm} between 0 and 100000`),
+    check("contrato_itens_tipo", sql`(${t.tipo} in ('mensalidade', 'manutencao')) = (${t.recorrencia} = 'mensal')`),
+    check(
+      "contrato_itens_promocao",
+      sql`(${t.valorPromocionalCentavos} is null and ${t.mesesPromocao} is null) or (${t.recorrencia} = 'mensal' and ${t.valorPromocionalCentavos} >= 0 and ${t.mesesPromocao} between 1 and 120)`,
+    ),
   ],
 );
 
@@ -1268,6 +1365,7 @@ export const parametrosCentral = pgTable("parametros_central", {
 
 export type ServicoUrutau = (typeof servicoUrutauEnum.enumValues)[number];
 export type Recorrencia = (typeof recorrenciaEnum.enumValues)[number];
+export type TipoItemContrato = (typeof tipoItemContratoEnum.enumValues)[number];
 
 // ─── Atendimento no WhatsApp (agente de IA de cada loja) ─────────────────────
 
@@ -1685,6 +1783,8 @@ export const negociosImoveis = pgTable(
     /** Portal, site, indicação, placa, WhatsApp, Instagram… */
     origem: text("origem").notNull().default(""),
     corretor: text("corretor").notNull().default(""),
+    /** Responsável pelo negócio (CRM). `corretor` fica para os negócios antigos, em texto livre. */
+    vendedorId: uuid("vendedor_id"),
     /** O que o cliente procura, nas palavras dele. */
     procura: text("procura").notNull().default(""),
     proximoPasso: text("proximo_passo").notNull().default(""),
@@ -1701,6 +1801,7 @@ export const negociosImoveis = pgTable(
   (t) => [
     foreignKey({ name: "negocios_cliente_fk", columns: [t.empresaId, t.clienteId], foreignColumns: [clientes.empresaId, clientes.id] }),
     foreignKey({ name: "negocios_imovel_fk", columns: [t.empresaId, t.imovelId], foreignColumns: [imoveis.empresaId, imoveis.id] }),
+    foreignKey({ name: "negocios_vendedor_fk", columns: [t.empresaId, t.vendedorId], foreignColumns: [vendedores.empresaId, vendedores.id] }),
     index("negocios_empresa_etapa_idx").on(t.empresaId, t.etapa),
   ],
 );
@@ -1886,3 +1987,95 @@ export const vendaItens = pgTable(
 export type Unidade = (typeof unidadeProdutoEnum.enumValues)[number];
 export type TipoMovimento = (typeof tipoMovimentoEnum.enumValues)[number];
 export type Produto = typeof produtos.$inferSelect;
+
+// ─── Solicitações, ajuda e suporte (o cliente pede; a equipe Urutau avalia e executa) ───────
+
+/** aba/funcionalidade/melhoria são pedidos para avaliar: nunca mudam o sistema do cliente sozinhos. */
+export const tipoSolicitacaoEnum = pgEnum("tipo_solicitacao", ["aba", "funcionalidade", "melhoria", "servico", "atendimento", "problema"]);
+export const statusSolicitacaoEnum = pgEnum("status_solicitacao", ["nova", "em_analise", "aguardando_cliente", "planejada", "em_andamento", "concluida", "recusada"]);
+export const prioridadeSolicitacaoEnum = pgEnum("prioridade_solicitacao", ["baixa", "normal", "alta"]);
+export const autorSolicitacaoEnum = pgEnum("autor_solicitacao", ["cliente", "equipe", "sistema"]);
+
+export const solicitacoes = pgTable(
+  "solicitacoes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Número curto para falar do pedido ("#42"). */
+    numero: integer("numero").generatedAlwaysAsIdentity().notNull(),
+    empresaId: uuid("empresa_id")
+      .notNull()
+      .references(() => empresas.id, { onDelete: "cascade" }),
+    tipo: tipoSolicitacaoEnum("tipo").notNull(),
+    titulo: text("titulo").notNull(),
+    descricao: text("descricao").notNull(),
+    status: statusSolicitacaoEnum("status").notNull().default("nova"),
+    prioridade: prioridadeSolicitacaoEnum("prioridade").notNull().default("normal"),
+    /** Quem da equipe Urutau cuida do pedido. */
+    responsavelId: uuid("responsavel_id").references(() => usuarios.id, { onDelete: "set null" }),
+    criadoPor: uuid("criado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    /** Última mensagem ou mudança (ordena as listas). */
+    ultimaAtividadeEm: timestamp("ultima_atividade_em", { withTimezone: true }).notNull().defaultNow(),
+    /** Até quando cada lado já leu: o que vier depois conta como novidade. */
+    vistaPeloClienteEm: timestamp("vista_pelo_cliente_em", { withTimezone: true }).notNull().defaultNow(),
+    vistaPelaEquipeEm: timestamp("vista_pela_equipe_em", { withTimezone: true }),
+    concluidaEm: timestamp("concluida_em", { withTimezone: true }),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    unique("solicitacoes_numero_uq").on(t.numero),
+    unique("solicitacoes_empresa_id_uq").on(t.empresaId, t.id),
+    index("solicitacoes_empresa_idx").on(t.empresaId, t.ultimaAtividadeEm),
+    index("solicitacoes_status_idx").on(t.status, t.ultimaAtividadeEm),
+  ],
+);
+
+/** A conversa do pedido. `interna` = nota da equipe, nunca aparece para o cliente. Mudanças de status entram como "sistema". */
+export const mensagensSolicitacao = pgTable(
+  "mensagens_solicitacao",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull(),
+    solicitacaoId: uuid("solicitacao_id").notNull(),
+    autor: autorSolicitacaoEnum("autor").notNull(),
+    autorId: uuid("autor_id").references(() => usuarios.id, { onDelete: "set null" }),
+    texto: text("texto").notNull(),
+    interna: boolean("interna").notNull().default(false),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    foreignKey({ name: "msg_solicitacao_fk", columns: [t.empresaId, t.solicitacaoId], foreignColumns: [solicitacoes.empresaId, solicitacoes.id] }).onDelete("cascade"),
+    unique("msg_solicitacao_empresa_id_uq").on(t.empresaId, t.id),
+    index("msg_solicitacao_idx").on(t.solicitacaoId, t.criadoEm),
+    check("msg_solicitacao_interna", sql`not ${t.interna} or ${t.autor} <> 'cliente'`),
+  ],
+);
+
+/** Arquivos do pedido (no Vercel Blob, caminho aleatório). O endereço só é lido no servidor, depois de conferir o acesso. */
+export const anexosSolicitacao = pgTable(
+  "anexos_solicitacao",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull(),
+    solicitacaoId: uuid("solicitacao_id").notNull(),
+    /** null = veio junto com o pedido. */
+    mensagemId: uuid("mensagem_id"),
+    nome: text("nome").notNull(),
+    tipo: text("tipo").notNull(),
+    tamanho: integer("tamanho").notNull(),
+    url: text("url").notNull(),
+    caminho: text("caminho").notNull(),
+    enviadoPor: uuid("enviado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    foreignKey({ name: "anexo_solicitacao_fk", columns: [t.empresaId, t.solicitacaoId], foreignColumns: [solicitacoes.empresaId, solicitacoes.id] }).onDelete("cascade"),
+    foreignKey({ name: "anexo_mensagem_fk", columns: [t.empresaId, t.mensagemId], foreignColumns: [mensagensSolicitacao.empresaId, mensagensSolicitacao.id] }).onDelete("cascade"),
+    index("anexos_solicitacao_idx").on(t.solicitacaoId),
+    check("anexos_solicitacao_tamanho", sql`${t.tamanho} > 0`),
+  ],
+);
+
+export type TipoSolicitacao = (typeof tipoSolicitacaoEnum.enumValues)[number];
+export type StatusSolicitacao = (typeof statusSolicitacaoEnum.enumValues)[number];
+export type PrioridadeSolicitacao = (typeof prioridadeSolicitacaoEnum.enumValues)[number];
+export type Solicitacao = typeof solicitacoes.$inferSelect;

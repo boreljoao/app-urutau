@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { descreverBanco, obterDb, urlDoBanco } from "@/db";
-import { hashSenha } from "@/lib/servidor/auth";
+import { hashSenha, obterUsuarioAtual } from "@/lib/servidor/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -13,20 +13,26 @@ function limpar(e: unknown): string {
 
 /**
  * Diagnóstico da publicação: banco, tabelas e senhas. Não mostra dados nem segredos.
- * Abra /saude no navegador e veja o que está "erro".
+ * Abra /saude no navegador e veja o que está "erro". Endereço do banco, nomes das variáveis e
+ * número de contas só aparecem para a equipe Urutau logada; para os outros, só ok/erro.
  */
 export async function GET() {
-  const r: Record<string, unknown> = {
-    banco_configurado: descreverBanco(urlDoBanco()),
-    variaveis_de_banco: Object.keys(process.env).filter((k) => /^(DATABASE|POSTGRES|PG|NEON)/.test(k)).sort(),
-  };
+  const equipe = await obterUsuarioAtual()
+    .then((u) => !!u?.superadmin)
+    .catch(() => false);
+  const r: Record<string, unknown> = equipe
+    ? {
+        banco_configurado: descreverBanco(urlDoBanco()),
+        variaveis_de_banco: Object.keys(process.env).filter((k) => /^(DATABASE|POSTGRES|PG|NEON)/.test(k)).sort(),
+      }
+    : {};
   try {
     await obterDb().execute(sql`select 1`);
     r.conexao = "ok";
     try {
       const [{ n }] = await obterDb().execute<{ n: number }>(sql`select count(*)::int as n from usuarios`);
       r.tabelas = "ok";
-      r.usuarios_cadastrados = n;
+      if (equipe) r.usuarios_cadastrados = n;
     } catch (e) {
       r.tabelas = `erro: ${limpar(e)} (as migrações não rodaram neste banco)`;
     }

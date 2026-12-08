@@ -102,7 +102,7 @@ describe("carteira", () => {
 
 describe("funil", () => {
   it("perdido exige motivo; fechar lança a comissão uma vez e marca o imóvel", async () => {
-    ids.neg = await salvarNegocio(db, imob.id, eu.id, null, { clienteId: ids.carla, imovelId: ids.ap, tipo: "compra", valorCentavos: 58_000_000, origem: "Portal", corretor: "Ana", procura: "", proximoPasso: "Visita sábado", proximoEm: HOJE });
+    ids.neg = await salvarNegocio(db, imob.id, eu.id, null, { clienteId: ids.carla, imovelId: ids.ap, tipo: "compra", valorCentavos: 58_000_000, origem: "Portal", corretor: "Ana", vendedorId: null, procura: "", proximoPasso: "Visita sábado", proximoEm: HOJE });
     await expect(moverNegocio(db, imob.id, eu.id, ids.neg, "perdido", "")).rejects.toThrow("motivo");
     await moverNegocio(db, imob.id, eu.id, ids.neg, "proposta");
     const dados = { valorCentavos: 58_000_000, comissaoPcm: 6_000, data: HOJE, recebido: false };

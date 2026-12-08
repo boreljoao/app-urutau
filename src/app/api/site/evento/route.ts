@@ -3,9 +3,11 @@ import { obterDb } from "@/db";
 import { eventosSite } from "@/db/schema";
 import { codigoDeVisitanteValido, origemDaVisita } from "@/lib/comercial";
 import { leadDoSite } from "@/lib/servidor/comercial";
+import { contatoDoSiteNoFunil } from "@/lib/servidor/entrada-funil";
 import { cors, origemPermitida } from "@/lib/servidor/site-origem";
 import { registrarVisitante } from "@/lib/servidor/visitantes";
 import { normalizarTelefone } from "@/lib/validacao";
+import { freioPorIp } from "@/servidor/freio";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +67,11 @@ export async function POST(req: Request) {
   const r = esquema.safeParse(corpo);
   if (!r.success) return new Response("Dados inválidos", { status: 400, headers: cors(origem) });
   const d = r.data;
+  // A origem só segura o navegador: de fora, qualquer um manda o cabeçalho que quiser. Os freios
+  // impedem encher o Comercial de leads falsos (e o banco de eventos) a partir de um IP.
+  const vaiVirarLead = d.tipo === "contato" || d.tipo === "diagnostico";
+  if (!(await freioPorIp("site:evento", 120, 10 * 60, req)) || (vaiVirarLead && !(await freioPorIp("site:lead", 5, 60 * 60, req))))
+    return new Response("Muitos envios", { status: 429, headers: cors(origem) });
   const db = obterDb();
   const visitanteId = codigoDeVisitanteValido(d.visitante) ? d.visitante : null;
   if (visitanteId) {
@@ -88,6 +95,10 @@ export async function POST(req: Request) {
     const email = d.contato?.includes("@") ? d.contato.toLowerCase() : null;
     const telefone = !email && d.contato ? normalizarTelefone(d.contato) : null;
     await leadDoSite(db, { tipo: d.tipo, nome: d.nome, negocio: d.negocio, telefone, email, mensagem: d.mensagem, dores: d.dores, tamanho: d.tamanho, pagina: d.pagina, visitanteId });
+    // E no funil de vendas da empresa dona do site, no painel (SITE_EMPRESA_ID). Falha aqui não perde o lead do Comercial.
+    await contatoDoSiteNoFunil(db, process.env.SITE_EMPRESA_ID, { tipo: d.tipo, nome: d.nome, negocio: d.negocio, telefone, email, mensagem: d.mensagem, dores: d.dores, tamanho: d.tamanho, pagina: d.pagina }).catch((e) =>
+      console.error("[site] funil do painel", e),
+    );
   }
   return new Response(null, { status: 204, headers: cors(origem) });
 }

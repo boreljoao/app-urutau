@@ -11,6 +11,7 @@ import { variacao } from "@/lib/central";
 import { exigirSocio } from "@/lib/servidor/acesso";
 import { pagarCobranca } from "@/lib/servidor/acoes-receita";
 import { listarEquipe } from "@/lib/servidor/central";
+import { previsaoAgencia } from "@/lib/servidor/agencia";
 import {
   cobrancasAtrasadas,
   cobrancasDoMes,
@@ -38,7 +39,7 @@ export default async function Receita({ searchParams }: { searchParams: Promise<
   await gerarCobrancas(db, atual);
   const p = await lerParametros(db);
   const meses = ultimosMeses(mes, 12);
-  const [serie, rec, porServico, margens, atrasadas, doMes, aPagar, equipe, clientes] = await Promise.all([
+  const [serie, rec, porServico, margens, atrasadas, doMes, aPagar, equipe, clientes, previsao] = await Promise.all([
     Promise.all(meses.map((m) => numerosDoMes(db, m, p))),
     recorrencia(db, mes),
     receitaPorServico(db, mes),
@@ -48,7 +49,9 @@ export default async function Receita({ searchParams }: { searchParams: Promise<
     comissoesAPagar(db),
     listarEquipe(db),
     listarClientesUrutau(db, mes, hojeData),
+    previsaoAgencia(db, somarMeses(atual, 1), hojeData, 12),
   ]);
+  const maiorMes = Math.max(1, ...previsao.porMes.map((m) => m.total));
   const n = serie[serie.length - 1];
   const anterior = serie[serie.length - 2];
   const nomeMes = nomeDoMes(mes).split(" ")[0];
@@ -111,6 +114,31 @@ export default async function Receita({ searchParams }: { searchParams: Promise<
       </section>
 
       <GraficoMeses dados={serie.map((s) => ({ mes: s.mes, faturamento: s.receita, despesas: s.comissoes + s.custos, lucro: s.sobra }))} />
+
+      <section className="cartao" aria-labelledby="t-previsao">
+        <TituloBloco acao={<span className="text-[13px] text-meta">a partir de {nomeDoMes(somarMeses(atual, 1)).toLowerCase()}</span>}>
+          <span id="t-previsao">Receita contratada nos próximos 12 meses</span>
+        </TituloBloco>
+        <dl className="mb-4 grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">
+          <Numero rotulo="Total previsto" valor={formatarReais(previsao.total)} linha="mensalidades, manutenção, contratações e projetos" destaque />
+          <Numero rotulo="Garantido em contrato" valor={formatarReais(previsao.garantido)} linha="contratos com prazo (ex.: 12 meses)" />
+          <Numero rotulo="Sem prazo" valor={formatarReais(previsao.semPrazo)} linha="segue enquanto o cliente não cancelar" />
+          <Numero rotulo="Em aberto hoje" valor={formatarReais(previsao.emAberto)} linha={previsao.atrasado ? `${formatarReais(previsao.atrasado)} já vencido` : "nada vencido"} tom={previsao.atrasado ? "negativo" : undefined} />
+        </dl>
+        <ol className="grid grid-cols-6 gap-2 sm:grid-cols-12" aria-label="Previsão mês a mês">
+          {previsao.porMes.map((m) => (
+            <li key={m.mes} className="flex flex-col items-center gap-1 text-[11px]" title={`${nomeDoMes(m.mes)}: ${formatarReais(m.total)} (${formatarReais(m.garantido)} garantido)`}>
+              <span className="numero text-meta">{formatarReais(Math.round(m.total / 100) * 100).replace(",00", "")}</span>
+              <span className="flex h-24 w-full flex-col justify-end overflow-hidden rounded-md bg-superficie-2" aria-hidden>
+                <span className="w-full bg-[var(--destaque)]/40" style={{ height: `${(m.semPrazo / maiorMes) * 100}%` }} />
+                <span className="w-full bg-[var(--destaque)]" style={{ height: `${(m.garantido / maiorMes) * 100}%` }} />
+              </span>
+              <span className="text-suave">{nomeDoMes(m.mes, true)}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-2 text-[12px] text-meta">Cor cheia: garantido por contrato com prazo. Cor clara: contratos sem prazo. Promoções, descontos e fim de contrato já entram na conta.</p>
+      </section>
 
       <div className="grid items-start gap-3 lg:grid-cols-3">
         <section className="cartao lg:col-span-2" aria-labelledby="t-cob">

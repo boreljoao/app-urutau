@@ -1,6 +1,7 @@
 import { obterDb } from "@/db";
 import { mesAtual } from "@/lib/datas";
 import { cronAutorizado } from "@/lib/servidor/cron";
+import { apagarErrosAntigos } from "@/lib/servidor/erros";
 import { gerarCobrancas } from "@/lib/servidor/receita";
 import { MANIPULADORES, agendarRotinasDiarias, processarTarefas } from "@/lib/servidor/tarefas";
 
@@ -18,5 +19,7 @@ export async function GET(req: Request) {
   const resultado = await processarTarefas(db, MANIPULADORES, 50);
   // Cobranças da Urutau do mês que começou (idempotente).
   const cobrancasCriadas = await gerarCobrancas(db, mesAtual());
-  return Response.json({ empresas, cobrancasCriadas, ...resultado });
+  // Erros resolvidos há uma semana ou parados há 30 dias saem da lista.
+  const errosApagados = await apagarErrosAntigos(db).catch(() => 0);
+  return Response.json({ empresas, cobrancasCriadas, errosApagados, ...resultado });
 }
