@@ -3,6 +3,7 @@ import { obterDb } from "@/db";
 import { eventosSite } from "@/db/schema";
 import { codigoDeVisitanteValido, origemDaVisita } from "@/lib/comercial";
 import { leadDoSite } from "@/lib/servidor/comercial";
+import { contatoDoSiteNoFunil } from "@/lib/servidor/entrada-funil";
 import { cors, origemPermitida } from "@/lib/servidor/site-origem";
 import { registrarVisitante } from "@/lib/servidor/visitantes";
 import { normalizarTelefone } from "@/lib/validacao";
@@ -94,6 +95,10 @@ export async function POST(req: Request) {
     const email = d.contato?.includes("@") ? d.contato.toLowerCase() : null;
     const telefone = !email && d.contato ? normalizarTelefone(d.contato) : null;
     await leadDoSite(db, { tipo: d.tipo, nome: d.nome, negocio: d.negocio, telefone, email, mensagem: d.mensagem, dores: d.dores, tamanho: d.tamanho, pagina: d.pagina, visitanteId });
+    // E no funil de vendas da empresa dona do site, no painel (SITE_EMPRESA_ID). Falha aqui não perde o lead do Comercial.
+    await contatoDoSiteNoFunil(db, process.env.SITE_EMPRESA_ID, { tipo: d.tipo, nome: d.nome, negocio: d.negocio, telefone, email, mensagem: d.mensagem, dores: d.dores, tamanho: d.tamanho, pagina: d.pagina }).catch((e) =>
+      console.error("[site] funil do painel", e),
+    );
   }
   return new Response(null, { status: 204, headers: cors(origem) });
 }

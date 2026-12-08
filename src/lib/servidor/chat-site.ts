@@ -21,6 +21,7 @@ import {
 import { normalizarTelefone } from "@/lib/validacao";
 import { ErroAtendimento, comSubstituto, criarPadrao, formatoDaChave, type CriarMensagem } from "./atendimento";
 import { leadDoSite } from "./comercial";
+import { contatoDoSiteNoFunil } from "./entrada-funil";
 
 /**
  * O chat do site urutau.io: o visitante conversa com o agente da Urutau a qualquer hora.
@@ -224,6 +225,18 @@ async function salvarContato(db: BancoDeDados, c: Conversa, input: unknown): Pro
       visitanteId: c.visitanteId,
     });
     leadId = r?.id ?? null;
+    // Também no funil de vendas da empresa dona do site, no painel.
+    await contatoDoSiteNoFunil(db, process.env.SITE_EMPRESA_ID, {
+      tipo: "contato",
+      nome: d.nome,
+      negocio: d.negocio ?? null,
+      telefone,
+      email: telefone ? null : email,
+      mensagem: [`Pelo chat do site: ${d.resumo ?? "deixou contato."}`, d.interesses?.length ? `Interesse: ${d.interesses.join(", ")}` : null].filter(Boolean).join("\n"),
+      dores: [],
+      tamanho: null,
+      pagina: c.pagina,
+    }).catch((e) => console.error("[chat do site] funil do painel", e));
     if (leadId && d.interesses?.length) {
       const [l] = await db.select({ interesses: leads.interesses }).from(leads).where(eq(leads.id, leadId));
       await db.update(leads).set({ interesses: juntar(l?.interesses ?? [], d.interesses) }).where(eq(leads.id, leadId));
